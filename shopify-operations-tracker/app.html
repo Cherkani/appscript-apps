@@ -1,0 +1,236 @@
+<script>
+  (function() {
+    let latestRates = [];
+    const charts = {};
+    const money = value => `${Number(value || 0).toLocaleString('en-MA', { maximumFractionDigits: 2 })} MAD`;
+    const escapeHtml = value => String(value ?? '').replace(/[&<>\'"]/g, character => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', "'": '&#39;', '"': '&quot;' }[character]));
+
+    function setStatus(message) {
+      document.getElementById('app-status').textContent = message;
+    }
+
+    function render(data) {
+      const balances = data.balances || {};
+      document.getElementById('kpi-capital').textContent = money(balances.initialCapital);
+      document.getElementById('kpi-inflows').textContent = money(balances.totalInflows);
+      document.getElementById('kpi-outflows').textContent = money(balances.totalOutflows);
+      document.getElementById('kpi-cash').textContent = money(balances.availableCash);
+      document.getElementById('kpi-profit').textContent = money(balances.estimatedProfit);
+
+      const rates = data.rates || [];
+      latestRates = rates;
+      document.getElementById('rates-list').textContent = rates.length
+        ? rates.map(rate => `1 ${escapeHtml(rate.currency)} = ${escapeHtml(rate.rateToMad)} MAD`).join(' · ')
+        : 'No rates cached yet.';
+
+      const stores = data.stores || [];
+      const selectedStore = document.getElementById('store-select').value;
+      document.getElementById('store-select').innerHTML = '<option value="all">All stores</option>' + stores.map(store => `<option value="${escapeHtml(store.storeId)}">${escapeHtml(store.storeName)}</option>`).join('');
+      if (stores.some(store => store.storeId === selectedStore)) document.getElementById('store-select').value = selectedStore;
+      const months = [...new Set((data.transactions || []).map(row => String(row.date || '').slice(0, 7)).filter(Boolean))].sort().reverse();
+      const selectedMonth = document.getElementById('month-select').value;
+      document.getElementById('month-select').innerHTML = '<option value="all">All time</option>' + months.map(month => `<option value="${month}">${month}</option>`).join('');
+      if (months.includes(selectedMonth)) document.getElementById('month-select').value = selectedMonth;
+      const storeSelect = document.getElementById('transaction-store');
+      storeSelect.innerHTML = stores.length
+        ? stores.map(store => `<option value="${escapeHtml(store.storeId)}">${escapeHtml(store.storeName)}</option>`).join('')
+        : '<option value="">Add a store first</option>';
+      document.querySelectorAll('.operation-store').forEach(select => {
+        const globalOption = select.classList.contains('allow-global') ? '<option value="">Global</option>' : '';
+        select.innerHTML = globalOption + (stores.length
+          ? stores.map(store => `<option value="${escapeHtml(store.storeId)}">${escapeHtml(store.storeName)}</option>`).join('')
+          : '<option value="">Add a store first</option>');
+      });
+
+      const rows = data.transactions || [];
+      document.getElementById('transaction-rows').innerHTML = rows.length
+        ? rows.map(row => `<tr><td>${escapeHtml(row.date)}</td><td>${escapeHtml(row.type)}</td><td>${escapeHtml(row.amount || 0)} ${escapeHtml(row.currency)}</td><td>${money(row.madAmount)}</td><td>${escapeHtml(row.direction)}</td><td>${escapeHtml(row.note)}</td></tr>`).join('')
+        : '<tr><td colspan="6" class="status">No transactions yet.</td></tr>';
+
+      const bills = data.upcomingBills || [];
+      document.getElementById('obligations-empty').textContent = bills.length
+        ? bills.map(item => `${escapeHtml(item.nextBillingDate)}: ${escapeHtml(item.name)} · ${money(item.madAmount)}`).join(' | ')
+        : 'No bills due in the next 30 days.';
+      document.getElementById('obligation-list').innerHTML = bills.length
+        ? bills.map(item => `<div class="obligation-item"><strong>${escapeHtml(item.name)}</strong><span>${escapeHtml(item.nextBillingDate)} · ${money(item.madAmount)} · ${escapeHtml(item.frequency)}</span></div>`).join('')
+        : '';
+
+      const debts = data.debts || [];
+      document.getElementById('debt-list').innerHTML = debts.length
+        ? debts.map(debt => {
+            const original = Number(debt.madAmount || 0);
+            const remaining = Number(debt.remainingMadAmount || 0);
+            const paidPercent = original ? Math.min(100, Math.round(((original - remaining) / original) * 100)) : 0;
+            return `<div class="debt-item"><strong>${escapeHtml(debt.personEntity)} · ${escapeHtml(debt.debtType)}</strong><span>${money(remaining)} remaining · ${paidPercent}% paid</span><div class="debt-track"><span style="width:${paidPercent}%"></span></div></div>`;
+          }).join('')
+        : '<span class="status">No debts recorded yet.</span>';
+
+      renderCharts(data.aggregates || {});
+
+      if (data.setup && !data.setup.ready) {
+        setStatus('Spreadsheet setup is not complete. Use “Set up spreadsheet” to create the data model.');
+      } else {
+        setStatus('Dashboard ready.');
+      }
+    }
+
+    function load() {
+      setStatus('Loading dashboard…');
+      const filters = {
+        storeId: document.getElementById('store-select').value === 'all' ? '' : document.getElementById('store-select').value,
+        month: document.getElementById('month-select').value === 'all' ? '' : document.getElementById('month-select').value
+      };
+      google.script.run.withSuccessHandler(render).withFailureHandler(function(error) {
+        setStatus(`Unable to load dashboard: ${error.message || error}`);
+      }).getStorePilotDashboardData(filters);
+    }
+
+    function renderCharts(aggregates) {
+      if (typeof Chart === 'undefined') return;
+      Object.values(charts).forEach(chart => chart.destroy());
+      const cash = aggregates.cashMovement || { labels: [], inflows: [], outflows: [] };
+      charts.cash = new Chart(document.getElementById('cash-chart'), {
+        type: 'line', data: { labels: cash.labels, datasets: [
+          { label: 'Inflows', data: cash.inflows, borderColor: '#1f8a83', backgroundColor: 'rgba(31,138,131,.12)', fill: true, tension: .35 },
+          { label: 'Outflows', data: cash.outflows, borderColor: '#e8755d', backgroundColor: 'rgba(232,117,93,.08)', fill: true, tension: .35 },
+          { label: 'Tracked cash', data: cash.cashBalance || [], borderColor: '#7967a8', borderDash: [5, 4], fill: false, tension: .35 }
+        ] }, options: { responsive: true, maintainAspectRatio: false, plugins: { legend: { position: 'bottom' } } }
+      });
+      const expenses = aggregates.expenses || { labels: [], values: [] };
+      charts.expenses = new Chart(document.getElementById('expense-chart'), {
+        type: 'doughnut', data: { labels: expenses.labels, datasets: [{ data: expenses.values, backgroundColor: ['#e8755d', '#d89b3d', '#7967a8', '#1f8a83', '#101820'] }] },
+        options: { responsive: true, maintainAspectRatio: false, plugins: { legend: { position: 'bottom' } } }
+      });
+      const payouts = aggregates.payouts || { labels: [], values: [] };
+      charts.payouts = new Chart(document.getElementById('payout-chart'), {
+        type: 'bar', data: { labels: payouts.labels, datasets: [{ label: 'Payouts MAD', data: payouts.values, backgroundColor: '#1f8a83', borderRadius: 5 }] },
+        options: { responsive: true, maintainAspectRatio: false, plugins: { legend: { display: false } } }
+      });
+      const currencies = aggregates.currencies || { labels: [], values: [] };
+      charts.currencies = new Chart(document.getElementById('currency-chart'), {
+        type: 'doughnut', data: { labels: currencies.labels, datasets: [{ data: currencies.values, backgroundColor: ['#1f8a83', '#d89b3d', '#7967a8', '#e8755d'] }] },
+        options: { responsive: true, maintainAspectRatio: false, plugins: { legend: { position: 'bottom' } } }
+      });
+      const ads = aggregates.ads || { labels: [], values: [] };
+      charts.ads = new Chart(document.getElementById('ads-chart'), {
+        type: 'line', data: { labels: ads.labels, datasets: [{ label: 'Ads MAD', data: ads.values, borderColor: '#e8755d', backgroundColor: 'rgba(232,117,93,.14)', fill: true, tension: .35 }] },
+        options: { responsive: true, maintainAspectRatio: false, plugins: { legend: { position: 'bottom' } } }
+      });
+    }
+
+    document.getElementById('refresh-button').addEventListener('click', load);
+    document.getElementById('store-select').addEventListener('change', load);
+    document.getElementById('month-select').addEventListener('change', load);
+    document.getElementById('setup-button').addEventListener('click', function() {
+      setStatus('Creating StorePilot sheets…');
+      google.script.run.withSuccessHandler(function() {
+        setStatus('Spreadsheet setup complete. Fetching free exchange rates…');
+        google.script.run.withSuccessHandler(load).withFailureHandler(function(error) {
+          setStatus(`Setup completed, but FX rates could not be fetched: ${error.message || error}`);
+        }).fetchStorePilotExchangeRates();
+      }).withFailureHandler(function(error) {
+        setStatus(`Setup failed: ${error.message || error}`);
+      }).setupStorePilot();
+    });
+
+    document.getElementById('store-form').addEventListener('submit', function(event) {
+      event.preventDefault();
+      const form = new FormData(event.target);
+      const store = Object.fromEntries(form.entries());
+      setStatus('Saving store…');
+      google.script.run.withSuccessHandler(function() {
+        event.target.reset();
+        setStatus('Store saved.');
+        load();
+      }).withFailureHandler(function(error) {
+        setStatus(`Store could not be saved: ${error.message || error}`);
+      }).saveStorePilotStore(store);
+    });
+
+    document.getElementById('transaction-form').addEventListener('submit', function(event) {
+      event.preventDefault();
+      const form = new FormData(event.target);
+      const transaction = Object.fromEntries(form.entries());
+      transaction.amount = Number(transaction.amount);
+      transaction.rateToMad = transaction.rateToMad ? Number(transaction.rateToMad) : null;
+      transaction.actualMadAmount = transaction.actualMadAmount ? Number(transaction.actualMadAmount) : null;
+      setStatus('Saving transaction…');
+      google.script.run.withSuccessHandler(function() {
+        event.target.reset();
+        setStatus('Transaction saved.');
+        load();
+      }).withFailureHandler(function(error) {
+        setStatus(`Transaction could not be saved: ${error.message || error}`);
+      }).saveStorePilotTransaction(transaction);
+    });
+
+    document.querySelector('#transaction-form select[name="currency"]').addEventListener('change', function(event) {
+      const rate = latestRates.find(item => item.currency === event.target.value);
+      document.querySelector('#transaction-form input[name="rateToMad"]').value = rate ? rate.rateToMad : '';
+    });
+
+    function setOperationRate(form, currency) {
+      const rate = latestRates.find(item => item.currency === currency);
+      form.querySelector('input[name="rateToMad"]').value = rate ? rate.rateToMad : '';
+    }
+
+    document.querySelectorAll('#payout-form, #ads-form').forEach(form => {
+      form.querySelector('select[name="currency"]').addEventListener('change', event => setOperationRate(form, event.target.value));
+      form.addEventListener('submit', function(event) {
+        event.preventDefault();
+        const payload = Object.fromEntries(new FormData(form).entries());
+        ['amount', 'rateToMad', 'grossAmount', 'fees', 'adjustments'].forEach(key => {
+          if (payload[key] !== undefined && payload[key] !== '') payload[key] = Number(payload[key]);
+        });
+        const method = form.id === 'payout-form' ? 'saveStorePilotPayout' : 'saveStorePilotAdSpend';
+        setStatus('Saving record…');
+        google.script.run.withSuccessHandler(function() {
+          form.reset();
+          setStatus('Record saved.');
+          load();
+        }).withFailureHandler(function(error) {
+          setStatus(`Record could not be saved: ${error.message || error}`);
+        })[method](payload);
+      });
+    });
+
+    document.querySelectorAll('#subscription-form, #debt-form').forEach(form => {
+      form.querySelector('select[name="currency"]').addEventListener('change', event => setOperationRate(form, event.target.value));
+      form.addEventListener('submit', function(event) {
+        event.preventDefault();
+        const payload = Object.fromEntries(new FormData(form).entries());
+        ['amount', 'rateToMad', 'originalAmount', 'reminderLeadDays'].forEach(key => {
+          if (payload[key] !== undefined && payload[key] !== '') payload[key] = Number(payload[key]);
+        });
+        const method = form.id === 'subscription-form' ? 'saveStorePilotSubscription' : 'saveStorePilotDebt';
+        setStatus('Saving obligation…');
+        google.script.run.withSuccessHandler(function() {
+          form.reset();
+          setStatus('Obligation saved.');
+          load();
+        }).withFailureHandler(function(error) {
+          setStatus(`Obligation could not be saved: ${error.message || error}`);
+        })[method](payload);
+      });
+    });
+
+    document.querySelector('#product-form select[name="currency"]').addEventListener('change', event => setOperationRate(document.getElementById('product-form'), event.target.value));
+    document.getElementById('product-form').addEventListener('submit', function(event) {
+      event.preventDefault();
+      const payload = Object.fromEntries(new FormData(event.target).entries());
+      ['quantity', 'unitPrice', 'rateToMad'].forEach(key => {
+        if (payload[key] !== undefined && payload[key] !== '') payload[key] = Number(payload[key]);
+      });
+      setStatus('Saving product cost…');
+      google.script.run.withSuccessHandler(function() {
+        event.target.reset();
+        setStatus('Product cost saved.');
+        load();
+      }).withFailureHandler(function(error) {
+        setStatus(`Product cost could not be saved: ${error.message || error}`);
+      }).saveStorePilotProductPurchase(payload);
+    });
+
+    load();
+  })();
+</script>

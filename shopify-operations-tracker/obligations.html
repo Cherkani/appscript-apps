@@ -1,0 +1,33 @@
+<section class="ledger-layout" id="subscriptions">
+  <article class="panel">
+    <h2>Recurring subscription</h2>
+    <p>Track Shopify, app, domain, and software bills before they are due.</p>
+    <form id="subscription-form" class="form-grid">
+      <label>Store<select name="storeId" class="operation-store allow-global"><option value="">Global</option></select></label>
+      <label>Name<input name="name" required placeholder="Shopify plan"></label>
+      <label>Provider<input name="provider" placeholder="Shopify, Klaviyo…"></label>
+      <label>Scope<select name="scope"><option value="store">Store</option><option value="global">Global</option></select></label>
+      <label>Amount<input name="amount" type="number" min="0.01" step="0.01" required></label>
+      <label>Currency<select name="currency"><option>CAD</option><option>AUD</option><option>GBP</option></select></label>
+      <label>Rate to MAD<input name="rateToMad" type="number" min="0.000001" step="0.000001" placeholder="Automatic after FX fetch"></label>
+      <label>Next billing date<input name="nextBillingDate" type="date" required></label>
+      <label>Reminder lead days<input name="reminderLeadDays" type="number" min="0" value="3"></label>
+      <button class="primary" type="submit">Save subscription</button>
+    </form>
+  </article>
+  <article class="panel" id="debts">
+    <h2>Debt record</h2>
+    <p>Keep store debt and global debt separate from ordinary expenses.</p>
+    <form id="debt-form" class="form-grid">
+      <label>Debt type<select name="debtType"><option value="shopify">Shopify/store debt</option><option value="global">Global debt</option></select></label>
+      <label>Person/entity<input name="personEntity" required placeholder="Supplier or person"></label>
+      <label>Store<select name="storeId" class="operation-store allow-global"><option value="">Global</option></select></label>
+      <label>Direction<select name="direction"><option value="i_owe">I owe</option><option value="owed_to_me">Owed to me</option></select></label>
+      <label>Original amount<input name="originalAmount" type="number" min="0.01" step="0.01" required></label>
+      <label>Currency<select name="currency"><option>CAD</option><option>AUD</option><option>GBP</option></select></label>
+      <label>Rate to MAD<input name="rateToMad" type="number" min="0.000001" step="0.000001" placeholder="Automatic after FX fetch"></label>
+      <label>Due date<input name="dueDate" type="date"></label>
+      <button class="primary" type="submit">Save debt</button>
+    </form>
+  </article>
+</section>

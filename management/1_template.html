@@ -1,0 +1,149 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <base target="_top">
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Inventory Hub</title>
+  
+  <?!= include('0_head') ?>
+  <?!= include('0_global_style') ?>
+  
+</head>
+<body>
+  <!-- Sidebar Navigation -->
+  <div class="sidebar">
+  <h1 class="app-title"><i class="fas fa-warehouse"></i> <span>Inventory Hub</span></h1>
+  <div id="globalProcessing" class="sidebar-loader"><i class="fa fa-spinner fa-pulse"></i><span>Processing</span></div>
+    
+    <nav class="nav">
+      <a href="<?= getScriptUrl() ?>?page=dashboard" class="nav-item <?= currentPage === 'dashboard' ? 'active' : '' ?>">
+        <i class="fas fa-tachometer-alt"></i> <span>Dashboard</span>
+      </a>
+
+      <a href="<?= getScriptUrl() ?>?page=inventory" class="nav-item <?= currentPage === 'inventory' ? 'active' : '' ?>">
+        <i class="fas fa-boxes"></i> <span>Inventory</span>
+      </a>
+
+      <a href="<?= getScriptUrl() ?>?page=suppliers" class="nav-item <?= currentPage === 'suppliers' ? 'active' : '' ?>">
+        <i class="fas fa-truck-loading"></i> <span>Suppliers</span>
+      </a>
+
+      <a href="<?= getScriptUrl() ?>?page=customers" class="nav-item <?= currentPage === 'customers' ? 'active' : '' ?>">
+        <i class="fas fa-user-friends"></i> <span>Customers</span>
+      </a>
+
+      <a href="<?= getScriptUrl() ?>?page=purchases" class="nav-item <?= currentPage === 'purchases' ? 'active' : '' ?>">
+        <i class="fas fa-file-invoice-dollar"></i> <span>Purchases</span>
+      </a>
+
+      <a href="<?= getScriptUrl() ?>?page=sales" class="nav-item <?= currentPage === 'sales' ? 'active' : '' ?>">
+        <i class="fas fa-chart-line"></i> <span>Sales</span>
+      </a>
+
+      <a href="<?= getScriptUrl() ?>?page=receipts" class="nav-item <?= currentPage === 'receipts' ? 'active' : '' ?>">
+        <i class="fas fa-receipt"></i> <span>Receipts</span>
+      </a>
+
+      <a href="<?= getScriptUrl() ?>?page=payments" class="nav-item <?= currentPage === 'payments' ? 'active' : '' ?>">
+        <i class="fas fa-credit-card"></i> <span>Payments</span>
+      </a>
+
+    </nav>
+  </div>
+  
+  <!-- Main Content -->
+  <div class="main-content">
+    <!-- Top Bar -->
+    <div class="top-bar">
+      <input id="globalMonthFilter" class="month-filter" type="month">
+      <div class="top-bar-links">
+        <a href="#" data-action="notifications"><i class="fas fa-bell"></i></a>
+        <a href="#" data-action="settings"><i class="fas fa-cog"></i></a>
+        <a href="#" data-action="profile"><i class="fas fa-user"></i></a>
+      </div>
+    </div>
+    
+    <!-- Dynamic Content Injection -->
+    <div class="content">
+      <?!= include(contentTemplate) ?>
+    </div>
+  </div>
+  <div id="toast-container" class="toast-container"></div>
+  
+  <script>
+    // The active class is now applied directly by Apps Script templating based on 'currentPage' variable.
+    // This JavaScript block is no longer needed for active navigation highlighting.
+    // document.addEventListener('DOMContentLoaded', function() {
+    //   const navItems = document.querySelectorAll('.nav-item');
+    //   const urlParams = new URLSearchParams(window.location.search);
+    //   const currentPage = urlParams.get('page') || 'dashboard';
+      
+    //   navItems.forEach(item => {
+    //     const href = item.getAttribute('href');
+    //     if (href.includes(`page=${currentPage}`)) {
+    //       item.classList.add('active');
+    //     }
+    //   });
+    // });
+    
+    // Example: Add event listener for logout (replace with actual logout logic)
+    const showToast = (message, type = 'info') => {
+      const container = document.getElementById('toast-container');
+      if (!container) return;
+      const toast = document.createElement('div');
+      toast.className = `toast toast-${type}`;
+      toast.textContent = message;
+      container.appendChild(toast);
+      setTimeout(() => toast.classList.add('toast-show'), 10);
+      setTimeout(() => {
+        toast.classList.remove('toast-show');
+        setTimeout(() => toast.remove(), 300);
+      }, 2500);
+    };
+
+    const showGlobalProcessing = () => {
+      const loader = document.getElementById('globalProcessing');
+      if (loader) loader.style.display = 'flex';
+    };
+
+    const hideGlobalProcessing = () => {
+      const loader = document.getElementById('globalProcessing');
+      if (loader) loader.style.display = 'none';
+    };
+
+    window.showGlobalProcessing = showGlobalProcessing;
+    window.hideGlobalProcessing = hideGlobalProcessing;
+    window.showToast = showToast;
+    window.alert = (message) => showToast(message, 'info');
+
+    document.querySelectorAll('.top-bar-links a[data-action]').forEach(link => {
+      link.addEventListener('click', (event) => {
+        event.preventDefault();
+        const action = link.getAttribute('data-action');
+        const label = action.charAt(0).toUpperCase() + action.slice(1);
+        showToast(`${label} panel coming soon.`);
+      });
+    });
+
+    const monthInput = document.getElementById('globalMonthFilter');
+    const params = new URLSearchParams(window.location.search);
+    const rawMonthValue = params.get('month') || '';
+    const monthValue = /^\d{4}-\d{2}$/.test(rawMonthValue) ? rawMonthValue : '';
+    if (monthInput) {
+      monthInput.value = monthValue;
+      monthInput.addEventListener('change', () => {
+        const nextParams = new URLSearchParams(window.location.search);
+        if (monthInput.value && /^\d{4}-\d{2}$/.test(monthInput.value)) {
+          nextParams.set('month', monthInput.value);
+        } else {
+          nextParams.delete('month');
+        }
+        nextParams.set('page', '<?= currentPage ?>');
+        window.location.search = nextParams.toString();
+      });
+    }
+    window.globalMonthFilter = monthValue;
+  </script>
+</body>
+</html>

@@ -1,0 +1,20 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>FlowTrack</title>
+    <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
+    <?!= include('styles'); ?>
+  </head>
+  <body>
+    <div id="loader" class="loader-overlay">
+      <div class="loader-container">
+        <div class="loader-spinner"></div>
+        <p class="loader-text">Loading FlowTrack...</p>
+      </div>
+    </div>
+    <div id="root"></div>
+    <?!= include('script'); ?>
+  </body>
+</html>

@@ -1,0 +1,521 @@
+
+<!DOCTYPE html>
+<html>
+<head>
+  <base target="_top">
+  <meta charset="UTF-8">
+  <title>Cash and Bank Module</title>
+
+
+</head>
+<body>
+  <div class="container">
+    <!-- Title -->
+    <div id="rcHeader" class="flex-space">
+      <div>
+        <h1>Cash and Bank Module</h1>
+        <h2>Create Receipts and Payments</h2>
+      </div>
+      <button id="rcBtnNew"><i class="fa fa-plus"></i> New Receipt</button>
+    </div>
+
+    <!-- Nav & Search -->
+    <div class="flex-space">
+      <div></div>
+      <div class="flex">
+        <select id="rcSearchCrit">
+          <option>All</option>
+          <option>SO ID</option>
+          <option>Customer Name</option>
+          <option>Invoice Num</option>
+          <option>PMT Mode</option>
+        </select>
+        <input type="text" id="rcSearchInput" placeholder="Search...">
+        <button id="rcBtnSearch">Search</button>
+        <button class="btn-clear" id="rcBtnClear">Clear</button>
+      </div>
+    </div>
+
+    <!-- Receipt List Table -->
+    <table id="rcList">
+      <thead>
+        <tr>
+          <th>Trx Date</th><th>Trx ID</th><th>Customer ID</th><th>Customer Name</th>
+          <th>State</th><th>City</th><th>SO ID</th><th>Invoice Num</th>
+          <th>PMT Mode</th><th>Amount Received</th><th>Actions</th>
+        </tr>
+      </thead>
+      <tbody></tbody>
+    </table>
+  </div>
+
+  <!-- Processing Overlay -->
+  <div id="rcProcessing" class="processing-overlay"><i class="fa fa-spinner fa-pulse"></i> Processing...</div>
+
+  <!-- Modal Overlay -->
+  <div id="rcModalOverlay" class="modal-overlay">
+    <div class="modal-content" id="rcModal">
+      <div class="modal-header"><h2 id="rcModalTitle"></h2></div>
+      <div class="modal-body" id="rcModalBody"></div>
+      <div class="modal-footer" id="rcModalFooter"></div>
+    </div>
+  </div>
+
+  <script>
+    // Global state
+    let rcReceipts = [];
+    let rcCustomers = [];
+    let rcSalesOrders = [];
+    let rcDimensions = [];
+
+    // Initialization
+    document.addEventListener('DOMContentLoaded', () => {
+      rcRefreshList();
+      google.script.run.withSuccessHandler(data => rcCustomers = data).rcGetCustomers();
+      google.script.run.withSuccessHandler(data => rcSalesOrders = data).rcGetSalesOrders();
+      google.script.run.withSuccessHandler(data => rcDimensions  = data).rcGetDimensions();
+
+      document.getElementById('rcBtnNew').onclick    = openNewReceipt;
+      document.getElementById('rcBtnSearch').onclick = doSearch;
+      document.getElementById('rcBtnClear').onclick  = clearSearch;
+    });
+
+    // Refresh receipt list
+    function rcRefreshList() {
+      showProcessing();
+      google.script.run
+        .withSuccessHandler(renderList)
+        .withFailureHandler(hideProcessing)
+        .rcGetAllReceipts();
+    }
+
+    function renderList(rows) {
+      hideProcessing();
+      const month = window.globalMonthFilter || '';
+      rcReceipts = rows;
+      const tbody = document.querySelector('#rcList tbody');
+      tbody.innerHTML = '';
+      const filteredRows = month ? rows.filter(r => rcMatchMonth(r['Trx Date'], month)) : rows;
+      const finalRows = filteredRows.length ? filteredRows : rows;
+      finalRows.forEach((r, index) => {
+        const tr = document.createElement('tr');
+        tr.innerHTML = `
+          <td>${r['Trx Date']}</td>
+          <td>${r['Trx ID']}</td>
+          <td>${r['Customer ID']}</td>
+          <td>${r['Customer Name']}</td>
+          <td>${r['State']}</td>
+          <td>${r['City']}</td>
+          <td>${r['SO ID']}</td>
+          <td>${r['Invoice Num']}</td>
+          <td>${r['PMT Mode']}</td>
+          <td>${parseFloat(r['Amount Received']).toFixed(2)}</td>
+          <td>
+            <button class="btn" onclick="rcStartInlineEdit(${index})">Edit</button>
+            <button class="btn" style="display:none;" onclick="rcSaveInlineEdit(${index})">Update</button>
+            <button class="btn-clear" style="display:none;" onclick="rcCancelInlineEdit()">Cancel</button>
+            <button class="btn-clear" onclick="deleteReceipt('${r['Trx ID']}')">Delete</button>
+          </td>
+        `;
+        tbody.appendChild(tr);
+      });
+    }
+
+    function rcMatchMonth(value, month) {
+      const extracted = rcExtractMonth(value);
+      return extracted ? extracted === month : true;
+    }
+
+    function rcExtractMonth(value) {
+      if (!value) return '';
+      if (value instanceof Date && !Number.isNaN(value.getTime())) {
+        return value.toISOString().slice(0, 7);
+      }
+      const text = String(value).trim();
+      const isoMatch = text.match(/^(\d{4})-(\d{2})/);
+      if (isoMatch) return `${isoMatch[1]}-${isoMatch[2]}`;
+      const slashMatch = text.match(/^(\d{2})\/(\d{2})\/(\d{4})/);
+      if (slashMatch) return `${slashMatch[3]}-${slashMatch[1]}`;
+      const monthMap = { Jan:'01', Feb:'02', Mar:'03', Apr:'04', May:'05', Jun:'06', Jul:'07', Aug:'08', Sep:'09', Oct:'10', Nov:'11', Dec:'12' };
+      const wordMatch = text.match(/^([A-Za-z]{3})\/(\d{2})\/(\d{4})/);
+      if (wordMatch && monthMap[wordMatch[1]]) {
+        return `${wordMatch[3]}-${monthMap[wordMatch[1]]}`;
+      }
+      const date = new Date(text);
+      if (!Number.isNaN(date.getTime())) {
+        return date.toISOString().slice(0, 7);
+      }
+      return '';
+    }
+
+    function rcStartInlineEdit(index) {
+      const row = document.querySelector('#rcList tbody').rows[index];
+      const data = rcReceipts[index];
+      const isoDate = rcToISODate(data['Trx Date']);
+      const pmtOptions = rcDimensions.filter(d => d['PMT Mode']).map(d => d['PMT Mode']);
+
+      row.cells[0].innerHTML = `<input type="date" class="editable" value="${isoDate}">`;
+      row.cells[8].innerHTML = `<select class="editable">${pmtOptions.map(m => `<option ${m===data['PMT Mode']?'selected':''}>${m}</option>`).join('')}</select>`;
+      row.cells[9].innerHTML = `<input type="number" class="editable" step="0.01" value="${parseFloat(data['Amount Received']) || 0}">`;
+
+      const actionCell = row.cells[10];
+      actionCell.querySelectorAll('button')[0].style.display = 'none';
+      actionCell.querySelectorAll('button')[1].style.display = 'inline-block';
+      actionCell.querySelectorAll('button')[2].style.display = 'inline-block';
+      actionCell.querySelectorAll('button')[3].style.display = 'none';
+    }
+
+    function rcSaveInlineEdit(index) {
+      const row = document.querySelector('#rcList tbody').rows[index];
+      const data = rcReceipts[index];
+      const dateVal = row.cells[0].querySelector('input').value;
+      const pmtMode = row.cells[8].querySelector('select').value;
+      const amount = parseFloat(row.cells[9].querySelector('input').value) || 0;
+
+      const payload = {
+        'Trx Date': dateVal,
+        'Trx ID': data['Trx ID'],
+        'Customer ID': data['Customer ID'],
+        'Customer Name': data['Customer Name'],
+        'State': data['State'],
+        'City': data['City'],
+        'SO ID': data['SO ID'],
+        'Invoice Num': data['Invoice Num'],
+        'PMT Mode': pmtMode,
+        'Amount Received': amount
+      };
+
+      showProcessing();
+      google.script.run
+        .withSuccessHandler(() => {
+          hideProcessing();
+          rcRefreshList();
+        })
+        .withFailureHandler((err) => {
+          hideProcessing();
+          alert('Update failed: ' + err.message);
+        })
+        .rcUpdateReceipt(payload);
+    }
+
+    function rcCancelInlineEdit() {
+      renderList(rcReceipts);
+    }
+
+    function rcToISODate(value) {
+      if (!value) return '';
+      const date = new Date(value);
+      if (Number.isNaN(date.getTime())) return '';
+      return date.toISOString().split('T')[0];
+    }
+
+    // Search / Clear
+    function doSearch() {
+      const crit = document.getElementById('rcSearchCrit').value;
+      const val  = document.getElementById('rcSearchInput').value.toLowerCase();
+      if (crit==='All' || !val) return renderList(rcReceipts);
+      const filtered = rcReceipts.filter(r => 
+        (''+r[crit]).toLowerCase().includes(val)
+      );
+      if (!filtered.length) alert('No matching data found');
+      renderList(filtered);
+    }
+    function clearSearch() {
+      document.getElementById('rcSearchInput').value='';
+      document.getElementById('rcSearchCrit').value='All';
+      renderList(rcReceipts);
+    }
+
+    // Show / hide processing
+    function showProcessing() { if (window.showGlobalProcessing) window.showGlobalProcessing(); }
+    function hideProcessing() { if (window.hideGlobalProcessing) window.hideGlobalProcessing(); }
+
+    // Open New Receipt form
+    function openNewReceipt() {
+      showModal('New Receipt', rcFormBody(), rcFormFooter('Save','rcSaveReceipt()'));
+      initFormElements(true);
+      rcGenTrxID();
+    }
+
+    // HTML for form body
+    function rcFormBody() {
+      return `
+      <div class="flex-space">
+        <div style="flex:1; padding-right:10px;">
+          <label>Trx Date</label><br>
+          <input type="date" id="rcTrxDate"><br><br>
+
+          <label>Trx ID</label><br>
+          <input type="text" id="rcTrxID" readonly style="width:70%"><br><br>
+
+          <label>Customer Name</label><br>
+          <select id="rcCustomerName" style="width:100%"></select><br><br>
+
+          <label>State</label><br>
+          <input type="text" id="rcState" readonly><br><br>
+
+          <label>City</label><br>
+          <input type="text" id="rcCity" readonly><br><br>
+
+          <label>Customer ID</label><br>
+          <input type="text" id="rcCustomerID" readonly><br><br>
+        </div>
+        <div style="flex:1; padding-left:10px">
+          <label>SO ID</label><br>
+          <select id="rcSOID" style="width:100%"></select><br><br>
+
+          <label>Invoice Num</label><br>
+          <select id="rcInvoiceNum" style="width:100%"></select><br><br>
+
+          <label>SO Balance</label><br>
+          <input type="text" id="rcSOBalance" readonly><br><br>
+
+          <label>PMT Mode</label><br>
+          <select id="rcPMTMode" style="width:100%"></select><br><br>
+
+          <label>Amount Received</label><br>
+          <input type="number" id="rcAmount" step="0.01" placeholder="0.00"><br>
+        </div>
+      </div>`;
+    }
+
+    // Generic form footer
+    function rcFormFooter(btnText, onClick) {
+      return `
+        <button class="btn" onclick="${onClick}">${btnText}</button>
+        <button class="btn-clear" onclick="closeModal()">Close</button>
+      `;
+    }
+
+    // Show modal
+    function showModal(title, body, footer) {
+      document.getElementById('rcModalTitle').innerText = title;
+      document.getElementById('rcModalBody').innerHTML  = body;
+      document.getElementById('rcModalFooter').innerHTML= footer;
+      document.getElementById('rcModalOverlay').style.display = 'flex';
+      initSelect2();  // global init
+    }
+    function closeModal() {
+      document.getElementById('rcModalOverlay').style.display='none';
+    }
+
+    // Initialize all select2 in form
+    function initSelect2() {
+      $('#rcCustomerName').select2({ placeholder:'Select Customer', dropdownParent:$('#rcModal') })
+        .on('change', onCustomerChange);
+      $('#rcSOID').select2({ placeholder:'Select SO ID', dropdownParent:$('#rcModal') })
+        .on('change', onSOChange);
+      $('#rcInvoiceNum').select2({ placeholder:'Select Invoice', dropdownParent:$('#rcModal') });
+      $('#rcPMTMode').select2({ placeholder:'Payment Mode', dropdownParent:$('#rcModal') });
+    }
+
+    // Initialize form elements (for both New & Edit)
+    function initFormElements(isNew) {
+      // Populate Customer dropdown
+      const custSel = document.getElementById('rcCustomerName');
+      custSel.innerHTML = '<option></option>';
+      rcCustomers.filter(c=>c['Customer ID'])
+        .forEach(c=>{
+          const opt=new Option(`${c['Customer ID']} - ${c['Customer Name']}`,c['Customer ID']);
+          custSel.add(opt);
+        });
+
+      // Populate PMT Mode
+      const pmSel = document.getElementById('rcPMTMode');
+      pmSel.innerHTML = '<option></option>';
+      rcDimensions.filter(d=>d['PMT Mode'])
+        .map(d=>d['PMT Mode'])
+        .filter((v,i,self)=>self.indexOf(v)===i)
+        .forEach(v=>pmSel.add(new Option(v,v)));
+
+      if (!isNew) return;
+
+      // Clear form
+      ['rcTrxDate','rcTrxID','rcState','rcCity','rcCustomerID','rcSOID',
+       'rcInvoiceNum','rcSOBalance','rcAmount'].forEach(id=>{
+         document.getElementById(id).value = '';
+       });
+    }
+
+    // Generate unique Trx ID
+    function rcGenTrxID() {
+      showProcessing();
+      google.script.run.withSuccessHandler(id=>{
+        document.getElementById('rcTrxID').value = id;
+        hideProcessing();
+      }).rcGenerateTrxID();
+    }
+
+    // When Customer changes, auto-fill ID/State/City, populate SO and Invoice lists
+    function onCustomerChange() {
+      const customerId = this.value;
+      const cust = rcCustomers.find(c=>c['Customer ID']===customerId) || {};
+      document.getElementById('rcCustomerID').value = cust['Customer ID']||'';
+      document.getElementById('rcState').value      = cust['State']||'';
+      document.getElementById('rcCity').value       = cust['City']||'';
+
+      // Populate SO ID dropdown
+      const soSel = $('#rcSOID');
+      soSel.empty().append('<option></option>');
+      rcSalesOrders
+        .filter(o=>o['Customer ID']===cust['Customer ID'])
+        .forEach(o=>soSel.append(new Option(o['SO ID'], o['SO ID'])));
+      soSel.trigger('change');
+    }
+
+    // When SO ID changes, auto-fill Invoice & SO Balance
+    function onSOChange() {
+      const soID = this.value;
+      const order = rcSalesOrders.find(o=>o['SO ID']===soID)||{};
+      $('#rcInvoiceNum').empty().append('<option></option>')
+        .append(new Option(order['Invoice Num'], order['Invoice Num']))
+        .trigger('change');
+      document.getElementById('rcSOBalance').value = order['SO Balance']||'';
+    }
+
+    // Save new receipt
+    function rcSaveReceipt() {
+      const trxDate = document.getElementById('rcTrxDate').value;
+      const trxID   = document.getElementById('rcTrxID').value;
+      const custID  = document.getElementById('rcCustomerID').value;
+      const custNm  = $('#rcCustomerName').val();
+      const state   = document.getElementById('rcState').value;
+      const city    = document.getElementById('rcCity').value;
+      const soID    = $('#rcSOID').val();
+      const inv     = $('#rcInvoiceNum').val();
+      const mode    = $('#rcPMTMode').val();
+      const amt     = parseFloat(document.getElementById('rcAmount').value);
+
+      // Validation
+      if (!trxDate||!trxID||!custID||!soID||!inv||!mode||isNaN(amt)) {
+        alert('Please fill all required fields.');
+        return;
+      }
+      const soBal = parseFloat(document.getElementById('rcSOBalance').value)||0;
+      if (amt > soBal) {
+        alert('Amount received is more than SO Balance');
+        return;
+      }
+
+      closeModal();
+      rcReceipts.unshift({
+        'Trx Date': trxDate,
+        'Trx ID': trxID,
+        'Customer ID': custID,
+        'Customer Name': getCustomerNameById(custID),
+        'State': document.getElementById('rcState').value,
+        'City': document.getElementById('rcCity').value,
+        'SO ID': soID,
+        'Invoice Num': inv,
+        'PMT Mode': mode,
+        'Amount Received': amt
+      });
+      renderList(rcReceipts);
+
+      showProcessing();
+      google.script.run
+        .withSuccessHandler(()=>{
+          alert('New Receipt Saved');
+          rcRefreshList();
+          hideProcessing();
+        })
+        .withFailureHandler(err => {
+          alert('Save failed: ' + err.message);
+          rcRefreshList();
+          hideProcessing();
+        })
+        .rcSaveNewReceipt({
+          'Trx Date': trxDate,
+          'Trx ID': trxID,
+          'Customer ID': custID,
+          'SO ID': soID,
+          'Invoice Num': inv,
+          'PMT Mode': mode,
+          'Amount Received': amt
+        });
+    }
+
+    function getCustomerNameById(id) {
+      const cust = rcCustomers.find(c => c['Customer ID'] === id);
+      return cust ? cust['Customer Name'] : '';
+    }
+
+    // Edit existing receipt
+    function openEditReceipt(trxID) {
+      // Find the record
+      const rec = rcReceipts.find(r=>r['Trx ID']===trxID);
+      if (!rec) return;
+
+      showModal('Edit Receipt', rcFormBody(), rcFormFooter('Update','rcUpdateReceipt()'));
+      initFormElements(false);
+
+      // Prefill
+      document.getElementById('rcTrxDate').value     = rec['Trx Date'];
+      document.getElementById('rcTrxID').value       = rec['Trx ID'];
+      $('#rcCustomerName').append(new Option(`${rec['Customer ID']} - ${rec['Customer Name']}`,rec['Customer ID'],true,true))
+        .trigger('change');
+      $('#rcSOID').append(new Option(rec['SO ID'],rec['SO ID'],true,true))
+        .trigger('change');
+      $('#rcInvoiceNum').append(new Option(rec['Invoice Num'],rec['Invoice Num'],true,true))
+        .trigger('change');
+      $('#rcPMTMode').append(new Option(rec['PMT Mode'],rec['PMT Mode'],true,true))
+        .trigger('change');
+      document.getElementById('rcAmount').value     = parseFloat(rec['Amount Received']).toFixed(2);
+    }
+
+    // Update receipt
+    function rcUpdateReceipt() {
+      const payload = {
+        'Trx Date': document.getElementById('rcTrxDate').value,
+        'Trx ID':   document.getElementById('rcTrxID').value,
+        'Customer ID': document.getElementById('rcCustomerID').value,
+        'SO ID': $('#rcSOID').val(),
+        'Invoice Num': $('#rcInvoiceNum').val(),
+        'PMT Mode': $('#rcPMTMode').val(),
+        'Amount Received': parseFloat(document.getElementById('rcAmount').value)
+      };
+      const index = rcReceipts.findIndex(r => r['Trx ID'] === payload['Trx ID']);
+      if (index >= 0) {
+        rcReceipts[index] = Object.assign({}, rcReceipts[index], payload);
+        renderList(rcReceipts);
+      }
+      closeModal();
+
+      showProcessing();
+      google.script.run
+        .withSuccessHandler(()=>{
+          alert('Receipt Updated');
+          rcRefreshList();
+          hideProcessing();
+        })
+        .withFailureHandler(err => {
+          alert('Update failed: ' + err.message);
+          rcRefreshList();
+          hideProcessing();
+        })
+        .rcUpdateReceipt(payload);
+    }
+
+    // Delete receipt
+    function deleteReceipt(trxID) {
+      if (!confirm('Delete this receipt?')) return;
+      rcReceipts = rcReceipts.filter(r => r['Trx ID'] !== trxID);
+      renderList(rcReceipts);
+
+      showProcessing();
+      google.script.run
+        .withSuccessHandler(()=>{
+          alert('Receipt Deleted');
+          rcRefreshList();
+          hideProcessing();
+        })
+        .withFailureHandler(err => {
+          alert('Delete failed: ' + err.message);
+          rcRefreshList();
+          hideProcessing();
+        })
+        .rcDeleteReceipt(trxID);
+    }
+  </script>
+</body>
+</html>

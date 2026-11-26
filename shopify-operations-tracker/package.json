@@ -1,0 +1,8 @@
+{
+  "name": "shopify-operations-tracker",
+  "private": true,
+  "description": "Local tests for StorePilot Ledger finance logic",
+  "scripts": {
+    "test": "node --test tests/*.test.js"
+  }
+}

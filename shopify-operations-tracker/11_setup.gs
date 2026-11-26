@@ -1,0 +1,41 @@
+var STOREPILOT_SHEETS = [
+  { name: '1_stores', headers: ['storeId', 'storeName', 'shopifyDomain', 'defaultCurrency', 'timezone', 'reminderLeadDays', 'lowBalanceThreshold', 'active'] },
+  { name: '2_capital', headers: ['capitalId', 'storeId', 'date', 'amount', 'currency', 'rateToMad', 'madAmount', 'rateSource', 'note'] },
+  { name: '3_transactions', headers: ['transactionId', 'storeId', 'date', 'type', 'category', 'direction', 'amount', 'currency', 'rateToMad', 'estimatedMadAmount', 'actualMadAmount', 'fxAdjustmentMad', 'madAmount', 'rateDate', 'rateSource', 'reference', 'note'] },
+  { name: '4_exchange_rates', headers: ['rateId', 'rateDate', 'baseCurrency', 'quoteCurrency', 'rate', 'source', 'retrievedAt', 'status'] },
+  { name: '5_products', headers: ['itemId', 'storeId', 'purchaseDate', 'sku', 'productName', 'variant', 'supplier', 'quantity', 'unitPrice', 'totalPrice', 'currency', 'rateToMad', 'madAmount', 'note'] },
+  { name: '6_payouts', headers: ['payoutId', 'storeId', 'payoutDate', 'grossAmount', 'fees', 'adjustments', 'netAmount', 'currency', 'rateToMad', 'madAmount', 'status', 'reference', 'note'] },
+  { name: '7_ad_spend', headers: ['adSpendId', 'storeId', 'date', 'campaignName', 'adAccount', 'amount', 'currency', 'rateToMad', 'madAmount', 'objective', 'note'] },
+  { name: '8_subscriptions', headers: ['subscriptionId', 'storeId', 'name', 'provider', 'scope', 'amount', 'currency', 'rateToMad', 'madAmount', 'frequency', 'nextBillingDate', 'reminderLeadDays', 'status', 'note'] },
+  { name: '9_debts', headers: ['debtId', 'debtType', 'storeId', 'personEntity', 'direction', 'originalAmount', 'currency', 'rateToMad', 'madAmount', 'startDate', 'dueDate', 'paidMadAmount', 'remainingMadAmount', 'status', 'note'] },
+  { name: '10_debt_payments', headers: ['paymentId', 'debtId', 'paymentDate', 'amount', 'currency', 'rateToMad', 'madAmount', 'note'] },
+  { name: '11_categories', headers: ['categoryId', 'name', 'kind', 'active'] },
+  { name: '12_reminders', headers: ['reminderId', 'subscriptionId', 'dueDate', 'sentAt', 'status'] },
+  { name: '13_audit_log', headers: ['auditId', 'createdAt', 'action', 'entityType', 'entityId', 'details'] }
+];
+
+function setupStorePilot() {
+  var ss = SpreadsheetApp.getActiveSpreadsheet();
+  STOREPILOT_SHEETS.forEach(function(definition) {
+    var sheet = ss.getSheetByName(definition.name) || ss.insertSheet(definition.name);
+    sheet.getRange(1, 1, 1, definition.headers.length).setValues([definition.headers]);
+    sheet.getRange(1, 1, 1, definition.headers.length).setFontWeight('bold');
+    sheet.setFrozenRows(1);
+    var rangeName = 'STOREPILOT_' + definition.name.toUpperCase().replace(/[^A-Z0-9]/g, '_');
+    var existing = ss.getRangeByName(rangeName);
+    if (existing) ss.removeNamedRange(rangeName);
+    ss.setNamedRange(rangeName, sheet.getRange(1, 1, Math.max(sheet.getMaxRows(), 1000), definition.headers.length));
+  });
+
+  var settings = PropertiesService.getScriptProperties();
+  settings.setProperty('STOREPILOT_SETUP_VERSION', '1');
+  return { ok: true, sheets: STOREPILOT_SHEETS.map(function(item) { return item.name; }) };
+}
+
+function getStorePilotSetupStatus() {
+  var ss = SpreadsheetApp.getActiveSpreadsheet();
+  var existing = STOREPILOT_SHEETS.filter(function(definition) {
+    return !!ss.getSheetByName(definition.name);
+  }).map(function(definition) { return definition.name; });
+  return { ready: existing.length === STOREPILOT_SHEETS.length, existingSheets: existing, totalSheets: STOREPILOT_SHEETS.length };
+}

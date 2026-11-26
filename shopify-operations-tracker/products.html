@@ -1,0 +1,19 @@
+<section class="ledger-layout" id="products">
+  <article class="panel">
+    <h2>Product purchase</h2>
+    <p>Track the product cost that reduces available cash and estimated profit.</p>
+    <form id="product-form" class="form-grid">
+      <label>Store<select name="storeId" class="operation-store" required><option value="">Add a store first</option></select></label>
+      <label>Purchase date<input name="purchaseDate" type="date" required></label>
+      <label>Product name<input name="productName" required placeholder="Product name"></label>
+      <label>Variant<input name="variant" placeholder="Size, color…"></label>
+      <label>SKU<input name="sku" placeholder="Optional SKU"></label>
+      <label>Supplier<input name="supplier" placeholder="Optional supplier"></label>
+      <label>Quantity<input name="quantity" type="number" min="0.01" step="0.01" value="1" required></label>
+      <label>Unit price<input name="unitPrice" type="number" min="0.01" step="0.01" required></label>
+      <label>Currency<select name="currency"><option>CAD</option><option>AUD</option><option>GBP</option></select></label>
+      <label>Rate to MAD<input name="rateToMad" type="number" min="0.000001" step="0.000001" placeholder="Automatic after FX fetch"></label>
+      <button class="primary" type="submit">Save product cost</button>
+    </form>
+  </article>
+</section>

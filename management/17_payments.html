@@ -1,0 +1,469 @@
+
+<!DOCTYPE html>
+<html>
+<head>
+  <base target="_top">
+  <meta charset="UTF-8">
+  <title>Payments Module</title>
+
+
+</head>
+<body>
+  <div class="container">
+    <!-- Header -->
+    <div class="flex-space">
+      <div>
+        <h1>Payments Module</h1>
+        <h2>Create Payments Against Purchase Orders</h2>
+      </div>
+      <button id="ptBtnNew"><i class="fa fa-plus"></i> New Payment</button>
+    </div>
+
+    <!-- Search bar -->
+    <div class="flex-space" style="margin-top:15px;">
+      <div></div>
+      <div class="flex">
+        <select id="ptSearchCrit">
+          <option>All</option>
+          <option>PO ID</option>
+          <option>Supplier Name</option>
+          <option>Bill Num</option>
+          <option>PMT Mode</option>
+        </select>
+        <input type="text" id="ptSearchInput" placeholder="Search...">
+        <button id="ptBtnSearch">Search</button>
+        <button class="btn-clear" id="ptBtnClear">Clear</button>
+      </div>
+    </div>
+
+    <!-- Payments list -->
+    <table id="ptList">
+      <thead>
+        <tr>
+          <th>Trx Date</th><th>Trx ID</th><th>Supplier ID</th><th>Supplier Name</th>
+          <th>State</th><th>City</th><th>PO ID</th><th>Bill Num</th>
+          <th>PMT Mode</th><th>Amount Paid</th><th>Actions</th>
+        </tr>
+      </thead>
+      <tbody></tbody>
+    </table>
+  </div>
+
+  <!-- Processing overlay -->
+  <div id="ptProcessing" class="processing-overlay"><i class="fa fa-spinner fa-pulse"></i> Processing...</div>
+
+  <!-- Modal -->
+  <div id="ptModalOverlay" class="modal-overlay">
+    <div class="modal-content" id="ptModal">
+      <div class="modal-header"><h2 id="ptModalTitle"></h2></div>
+      <div class="modal-body" id="ptModalBody"></div>
+      <div class="modal-footer" id="ptModalFooter"></div>
+    </div>
+  </div>
+
+  <script>
+    // Global state arrays
+    let ptPayments = [], ptSuppliers = [], ptPO = [], ptDims = [];
+
+    // Show/hide processing overlay
+    function ptShowProcessing(){ if (window.showGlobalProcessing) window.showGlobalProcessing(); }
+    function ptHideProcessing(){ if (window.hideGlobalProcessing) window.hideGlobalProcessing(); }
+
+    // Load and render payments list
+    function ptRefresh() {
+      ptShowProcessing();
+      google.script.run
+        .withSuccessHandler(ptRenderList)
+        .withFailureHandler(ptHideProcessing)
+        .ptGetAllPayments();
+    }
+
+      function ptInitSelect2() {
+    $('#ptSupplierName')
+      .select2({ placeholder:'Select Supplier', dropdownParent:$('#ptModal') })
+      .on('change', ptOnSupplier);
+
+    $('#ptPOID')
+      .select2({ placeholder:'Select PO', dropdownParent:$('#ptModal') })
+      .on('change', ptOnPO);
+
+    $('#ptBillNum')
+      .select2({ placeholder:'Bill Num', dropdownParent:$('#ptModal') });
+
+    $('#ptPMTMode')
+      .select2({ placeholder:'Payment Mode', dropdownParent:$('#ptModal') });
+  }
+
+
+    function ptRenderList(rows) {
+      ptHideProcessing();
+      const month = window.globalMonthFilter || '';
+      ptPayments = rows || [];
+      const tbody = document.querySelector('#ptList tbody');
+      tbody.innerHTML = '';
+      const filteredRows = month ? (rows || []).filter(r => ptMatchMonth(r['Trx Date'], month)) : (rows || []);
+      filteredRows.forEach((r, index) => {
+        const tr = document.createElement('tr');
+        tr.innerHTML = `
+          <td>${r['Trx Date']}</td>
+          <td>${r['Trx ID']}</td>
+          <td>${r['Supplier ID']}</td>
+          <td>${r['Supplier Name']}</td>
+          <td>${r['State']}</td>
+          <td>${r['City']}</td>
+          <td>${r['PO ID']}</td>
+          <td>${r['Bill Num']}</td>
+          <td>${r['PMT Mode']}</td>
+          <td>${parseFloat(r['Amount Paid']).toFixed(2)}</td>
+          <td>
+            <button class="btn" onclick="ptStartInlineEdit(${index})">Edit</button>
+            <button class="btn" style="display:none;" onclick="ptSaveInlineEdit(${index})">Update</button>
+            <button class="btn-clear" style="display:none;" onclick="ptCancelInlineEdit()">Cancel</button>
+            <button class="btn-clear" onclick="ptDelete('${r['Trx ID']}')">Delete</button>
+          </td>`;
+        tbody.appendChild(tr);
+      });
+    }
+
+    function ptMatchMonth(value, month) {
+      const extracted = ptExtractMonth(value);
+      return extracted ? extracted === month : false;
+    }
+
+    function ptExtractMonth(value) {
+      if (!value) return '';
+      if (value instanceof Date && !Number.isNaN(value.getTime())) {
+        return value.toISOString().slice(0, 7);
+      }
+      const text = String(value).trim();
+      const isoMatch = text.match(/^(\d{4})-(\d{2})/);
+      if (isoMatch) return `${isoMatch[1]}-${isoMatch[2]}`;
+      const slashMatch = text.match(/^(\d{2})\/(\d{2})\/(\d{4})/);
+      if (slashMatch) return `${slashMatch[3]}-${slashMatch[1]}`;
+      const monthMap = { Jan:'01', Feb:'02', Mar:'03', Apr:'04', May:'05', Jun:'06', Jul:'07', Aug:'08', Sep:'09', Oct:'10', Nov:'11', Dec:'12' };
+      const wordMatch = text.match(/^([A-Za-z]{3})\/(\d{2})\/(\d{4})/);
+      if (wordMatch && monthMap[wordMatch[1]]) {
+        return `${wordMatch[3]}-${monthMap[wordMatch[1]]}`;
+      }
+      const date = new Date(text);
+      if (!Number.isNaN(date.getTime())) {
+        return date.toISOString().slice(0, 7);
+      }
+      return '';
+    }
+
+    function ptStartInlineEdit(index) {
+      const row = document.querySelector('#ptList tbody').rows[index];
+      const data = ptPayments[index];
+      const isoDate = ptToISODate(data['Trx Date']);
+      const pmtOptions = ptDims.filter(d => d['PMT Mode']).map(d => d['PMT Mode']);
+
+      row.cells[0].innerHTML = `<input type="date" class="editable" value="${isoDate}">`;
+      row.cells[8].innerHTML = `<select class="editable">${pmtOptions.map(m => `<option ${m===data['PMT Mode']?'selected':''}>${m}</option>`).join('')}</select>`;
+      row.cells[9].innerHTML = `<input type="number" class="editable" step="0.01" value="${parseFloat(data['Amount Paid']) || 0}">`;
+
+      const actionCell = row.cells[10];
+      actionCell.querySelectorAll('button')[0].style.display = 'none';
+      actionCell.querySelectorAll('button')[1].style.display = 'inline-block';
+      actionCell.querySelectorAll('button')[2].style.display = 'inline-block';
+      actionCell.querySelectorAll('button')[3].style.display = 'none';
+    }
+
+    function ptSaveInlineEdit(index) {
+      const row = document.querySelector('#ptList tbody').rows[index];
+      const data = ptPayments[index];
+      const dateVal = row.cells[0].querySelector('input').value;
+      const pmtMode = row.cells[8].querySelector('select').value;
+      const amount = parseFloat(row.cells[9].querySelector('input').value) || 0;
+
+      const payload = {
+        'Trx Date': dateVal,
+        'Trx ID': data['Trx ID'],
+        'Supplier ID': data['Supplier ID'],
+        'Supplier Name': data['Supplier Name'],
+        'State': data['State'],
+        'City': data['City'],
+        'PO ID': data['PO ID'],
+        'Bill Num': data['Bill Num'],
+        'PMT Mode': pmtMode,
+        'Amount Paid': amount
+      };
+
+      ptShowProcessing();
+      google.script.run
+        .withSuccessHandler(() => {
+          ptHideProcessing();
+          ptRefresh();
+        })
+        .withFailureHandler((err) => {
+          ptHideProcessing();
+          alert('Update failed: ' + err.message);
+        })
+        .ptUpdatePayment(payload);
+    }
+
+    function ptCancelInlineEdit() {
+      ptRenderList(ptPayments);
+    }
+
+    function ptToISODate(value) {
+      if (!value) return '';
+      const date = new Date(value);
+      if (Number.isNaN(date.getTime())) return '';
+      return date.toISOString().split('T')[0];
+    }
+
+    // Search & clear
+    function ptSearch() {
+      const crit = document.getElementById('ptSearchCrit').value;
+      const val  = document.getElementById('ptSearchInput').value.toLowerCase();
+      if (crit==='All' || !val) return ptRenderList(ptPayments);
+      const filtered = ptPayments.filter(r => (''+r[crit]).toLowerCase().includes(val));
+      if (!filtered.length) alert('No matching data found');
+      ptRenderList(filtered);
+    }
+    function ptClear() {
+      document.getElementById('ptSearchInput').value='';
+      document.getElementById('ptSearchCrit').value='All';
+      ptRenderList(ptPayments);
+    }
+
+    // On load: fetch lookups & bind buttons
+    document.addEventListener('DOMContentLoaded', () => {
+      ptRefresh();
+      google.script.run.withSuccessHandler(a=>ptSuppliers=a||[]).ptGetSuppliers();
+      google.script.run.withSuccessHandler(a=>ptPO=a||[]).ptGetPO();
+      google.script.run
+      .withSuccessHandler(data => {
+        console.log('CLIENT ptPO data:', data);
+        ptPO = data || [];
+      })
+      .ptGetPO();
+      google.script.run.withSuccessHandler(a=>ptDims=a||[]).ptGetDimensions();
+      document.getElementById('ptBtnNew').onclick    = ptOpenNew;
+      document.getElementById('ptBtnSearch').onclick = ptSearch;
+      document.getElementById('ptBtnClear').onclick  = ptClear;
+    });
+
+    // Modal helpers
+   function ptShowModal(title, body, footer) {
+    $('#ptModalTitle').text(title);
+    $('#ptModalBody').html(body);
+    $('#ptModalFooter').html(footer);
+    $('#ptModalOverlay').css('display','flex');
+    ptInitSelect2();
+  }
+    function ptCloseModal(){
+      document.getElementById('ptModalOverlay').style.display='none';
+    }
+
+
+
+    // Form HTML builders
+    function ptFormBody() {
+      return `
+      <div class="flex-space">
+        <div style="flex:1;margin-right:10px;">
+          <label>Trx Date</label><br><input type="date" id="ptTrxDate"><br><br>
+          <label>Trx ID</label><br>
+          <input type="text" id="ptTrxID" readonly style="width:70%"><br><br>
+          <label>Supplier Name</label><br><select id="ptSupplierName" style="width:100%"></select><br><br>
+          <label>Supplier ID</label><br><input type="text" id="ptSupplierID" readonly><br><br>
+          <label>State</label><br><input type="text" id="ptState" readonly><br><br>
+          <label>City</label><br><input type="text" id="ptCity" readonly><br><br>
+        </div>
+        <div style="flex:1;margin-left:10px;">
+          <label>PO ID</label><br><select id="ptPOID" style="width:100%"></select><br><br>
+          <label>Bill Num</label><br><select id="ptBillNum" style="width:100%"></select><br><br>
+          <label>PO Balance</label><br><input type="text" id="ptPOBalance" readonly><br><br>
+          <label>PMT Mode</label><br><select id="ptPMTMode" style="width:100%"></select><br><br>
+          <label>Amount Paid</label><br><input type="number" id="ptAmount" step="0.01"><br>
+        </div>
+      </div>`;
+    }
+    function ptFormFooter(label, handler) {
+      return `
+        <button class="btn" onclick="${handler}">${label}</button>
+        <button class="btn-clear" onclick="ptCloseModal()">Close</button>`;
+    }
+
+    // Open New
+    function ptOpenNew(){
+      ptShowModal('New Payment', ptFormBody(), ptFormFooter('Save','ptSave()'));
+      ptPopulateForm(true);
+      ptGenTrxID();
+    }
+    // Open Edit
+    function ptOpenEdit(id){
+      const rec = ptPayments.find(r=>r['Trx ID']===id);
+      if(!rec) return alert('Record not found');
+      ptShowModal('Edit Payment', ptFormBody(), ptFormFooter('Update','ptUpdate()'));
+      ptPopulateForm(false, rec);
+    }
+
+    // Populate form (new vs edit)
+    function ptPopulateForm(isNew, rec={}){
+      $('#ptTrxDate').val(isNew?'':rec['Trx Date']);
+      $('#ptTrxID').val(isNew?'':rec['Trx ID']);
+      $('#ptSupplierID,#ptState,#ptCity,#ptPOID,#ptBillNum,#ptPOBalance,#ptAmount').val('');
+
+      // supplier dropdown
+      const sup = $('#ptSupplierName').empty().append('<option></option>');
+      ptSuppliers.forEach(s=> sup.append(new Option(`${s['Supplier ID']} - ${s['Supplier Name']}`,s['Supplier ID'])));
+      if(!isNew) setSelect('#ptSupplierName', rec['Supplier ID']);
+
+      // PMT Mode
+      const pm = $('#ptPMTMode').empty().append('<option></option>');
+      [...new Set(ptDims.map(d=>d['PMT Mode']))]
+        .forEach(m=>pm.append(new Option(m,m)));
+      if(!isNew) setSelect('#ptPMTMode', rec['PMT Mode']);
+    }
+
+    // helper to set select2 value
+    function setSelect(sel, val){
+      const $s = $(sel).append(new Option(val,val,true,true));
+      $s.trigger('change');
+    }
+
+    // Generate unique Trx ID
+    function ptGenTrxID(){
+      ptShowProcessing();
+      google.script.run.withSuccessHandler(id=>{
+        $('#ptTrxID').val(id);
+        ptHideProcessing();
+      }).ptGenerateTrxID();
+    }
+
+    // Supplier changed
+ function ptOnSupplier() {
+    const supplierId = this.value;
+    const sup  = ptSuppliers.find(s=>s['Supplier ID']===supplierId) || {};
+
+    $('#ptSupplierID').val(sup['Supplier ID']||'');
+    $('#ptState').val(sup['State']||'');
+    $('#ptCity').val(sup['City']||'');
+
+    // Filter by Supplier Name (not ID)
+    const orders = (ptPO||[]).filter(o => o['Supplier ID'] === supplierId);
+
+    // Populate PO ID dropdown
+    const $po = $('#ptPOID').empty().append('<option></option>');
+    orders.forEach(o => $po.append(new Option(o['PO ID'], o['PO ID'])));
+
+    // Populate Bill Num dropdown
+    const $bill = $('#ptBillNum').empty().append('<option></option>');
+    orders.forEach(o => $bill.append(new Option(o['Bill Num'], o['Bill Num'])));
+
+    $('#ptSupplierName').select2('close');
+    // trigger PO change if at least one order
+    if (orders.length) $po.trigger('change');
+  }
+
+  // Handler when PO ID changes
+  function ptOnPO() {
+    const id    = this.value;
+    const order = (ptPO||[]).find(o=>o['PO ID']===id) || {};
+
+    $('#ptBillNum').val(order['Bill Num']||'');
+    $('#ptPOBalance').val(order['PO Balance']||'');
+    $('#ptPOID').select2('close');
+  }
+
+  function getSupplierNameById(id) {
+    const sup = ptSuppliers.find(s => s['Supplier ID'] === id);
+    return sup ? sup['Supplier Name'] : '';
+  }
+
+    // Save new payment
+    function ptSave(){
+      const rec = {
+        'Trx Date': $('#ptTrxDate').val(),
+        'Trx ID':   $('#ptTrxID').val(),
+        'Supplier ID':$('#ptSupplierID').val(),
+        'PO ID':    $('#ptPOID').val(),
+        'Bill Num': $('#ptBillNum').val(),
+        'PMT Mode': $('#ptPMTMode').val(),
+        'Amount Paid': parseFloat($('#ptAmount').val())
+      };
+      if (!rec['Trx Date']||!rec['Trx ID']||!rec['Supplier ID']||
+          !rec['PO ID']||!rec['Bill Num']||isNaN(rec['Amount Paid'])) {
+        return alert('Fill all required fields');
+      }
+      if (rec['Amount Paid'] > parseFloat($('#ptPOBalance').val()||0)) {
+        return alert('Amount paid is more than PO Balance');
+      }
+      ptCloseModal();
+      ptPayments.unshift({
+        'Trx Date': rec['Trx Date'],
+        'Trx ID': rec['Trx ID'],
+        'Supplier ID': rec['Supplier ID'],
+        'Supplier Name': getSupplierNameById(rec['Supplier ID']),
+        'State': $('#ptState').val(),
+        'City': $('#ptCity').val(),
+        'PO ID': rec['PO ID'],
+        'Bill Num': rec['Bill Num'],
+        'PMT Mode': rec['PMT Mode'],
+        'Amount Paid': rec['Amount Paid']
+      });
+      ptRenderList(ptPayments);
+
+      ptShowProcessing();
+      google.script.run.withSuccessHandler(()=>{
+        alert('New Payment Saved');
+        ptRefresh(); ptHideProcessing();
+      }).withFailureHandler(err => {
+        alert('Save failed: ' + err.message);
+        ptRefresh(); ptHideProcessing();
+      }).ptSaveNewPayment(rec);
+    }
+
+    // Update existing
+    function ptUpdate(){
+      const rec = {
+        'Trx Date': $('#ptTrxDate').val(),
+        'Trx ID':   $('#ptTrxID').val(),
+        'Supplier ID':$('#ptSupplierID').val(),
+        'PO ID':    $('#ptPOID').val(),
+        'Bill Num': $('#ptBillNum').val(),
+        'PMT Mode': $('#ptPMTMode').val(),
+        'Amount Paid': parseFloat($('#ptAmount').val())
+      };
+      const index = ptPayments.findIndex(p => p['Trx ID'] === rec['Trx ID']);
+      if (index >= 0) {
+        ptPayments[index] = Object.assign({}, ptPayments[index], rec, {
+          'Supplier Name': getSupplierNameById(rec['Supplier ID']),
+          'State': $('#ptState').val(),
+          'City': $('#ptCity').val()
+        });
+        ptRenderList(ptPayments);
+      }
+      ptCloseModal();
+
+      ptShowProcessing();
+      google.script.run.withSuccessHandler(()=>{
+        alert('Payment Updated');
+        ptRefresh(); ptHideProcessing();
+      }).withFailureHandler(err => {
+        alert('Update failed: ' + err.message);
+        ptRefresh(); ptHideProcessing();
+      }).ptUpdatePayment(rec);
+    }
+
+    // Delete
+    function ptDelete(id){
+      if(!confirm('Delete this payment?')) return;
+      ptPayments = ptPayments.filter(p => p['Trx ID'] !== id);
+      ptRenderList(ptPayments);
+
+      ptShowProcessing();
+      google.script.run.withSuccessHandler(()=>{
+        alert('Payment deleted');
+        ptRefresh(); ptHideProcessing();
+      }).withFailureHandler(err => {
+        alert('Delete failed: ' + err.message);
+        ptRefresh(); ptHideProcessing();
+      }).ptDeletePayment(id);
+    }
+  </script>
+</body>
+</html>

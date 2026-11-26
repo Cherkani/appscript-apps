@@ -1,0 +1,32 @@
+<section class="ledger-layout" id="payouts">
+  <article class="panel">
+    <h2>Shopify payout</h2>
+    <p>Record gross payout, fees, adjustments, and the net amount received.</p>
+    <form id="payout-form" class="form-grid">
+      <label>Store<select name="storeId" class="operation-store" required><option value="">Add a store first</option></select></label>
+      <label>Payout date<input name="payoutDate" type="date" required></label>
+      <label>Gross amount<input name="grossAmount" type="number" min="0.01" step="0.01" required></label>
+      <label>Fees<input name="fees" type="number" min="0" step="0.01" value="0"></label>
+      <label>Adjustments<input name="adjustments" type="number" step="0.01" value="0"></label>
+      <label>Currency<select name="currency"><option>CAD</option><option>AUD</option><option>GBP</option></select></label>
+      <label>Rate to MAD<input name="rateToMad" type="number" min="0.000001" step="0.000001" placeholder="Automatic after FX fetch"></label>
+      <label>Reference<input name="reference" placeholder="Shopify payout ID"></label>
+      <button class="primary" type="submit">Save payout</button>
+    </form>
+  </article>
+  <article class="panel" id="ads">
+    <h2>Facebook ad spend</h2>
+    <p>Keep advertising costs separate for campaign and return analysis.</p>
+    <form id="ads-form" class="form-grid">
+      <label>Store<select name="storeId" class="operation-store" required><option value="">Add a store first</option></select></label>
+      <label>Date<input name="date" type="date" required></label>
+      <label>Campaign<input name="campaignName" placeholder="Campaign name"></label>
+      <label>Ad account<input name="adAccount" placeholder="Account ID or name"></label>
+      <label>Amount<input name="amount" type="number" min="0.01" step="0.01" required></label>
+      <label>Currency<select name="currency"><option>CAD</option><option>AUD</option><option>GBP</option></select></label>
+      <label>Rate to MAD<input name="rateToMad" type="number" min="0.000001" step="0.000001" placeholder="Automatic after FX fetch"></label>
+      <label>Objective<input name="objective" placeholder="Conversions, traffic…"></label>
+      <button class="primary" type="submit">Save ad spend</button>
+    </form>
+  </article>
+</section>

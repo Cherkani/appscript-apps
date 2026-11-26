@@ -1,0 +1,35 @@
+<section class="ledger-layout" id="transactions">
+  <article class="panel">
+    <h2>Add store</h2>
+    <p>Start with the Shopify store that owns your ledger.</p>
+    <form id="store-form" class="form-grid">
+      <label>Store name<input name="storeName" required placeholder="North Star Store"></label>
+      <label>Shopify domain<input name="shopifyDomain" required placeholder="north-star.myshopify.com"></label>
+      <label>Default currency<select name="defaultCurrency"><option>CAD</option><option>AUD</option><option>GBP</option></select></label>
+      <label>Low balance warning<input name="lowBalanceThreshold" type="number" min="0" step="0.01" value="0"></label>
+      <button class="primary" type="submit">Save store</button>
+    </form>
+  </article>
+  <article class="panel">
+    <h2>Record money movement</h2>
+    <p>Capital, payouts, ads, products, bills, and withdrawals use one auditable ledger.</p>
+    <form id="transaction-form" class="form-grid">
+      <label>Store<select name="storeId" id="transaction-store" required><option value="">Add a store first</option></select></label>
+      <label>Type<select name="type"><option value="capital">Initial capital</option><option value="payout">Shopify payout</option><option value="product_purchase">Product purchase</option><option value="facebook_ads">Facebook ads</option><option value="subscription">Subscription</option><option value="withdrawal">Withdrawal</option><option value="other_expense">Other expense</option></select></label>
+      <label>Date<input name="date" type="date" required></label>
+      <label>Amount<input name="amount" type="number" min="0.01" step="0.01" required></label>
+      <label>Currency<select name="currency"><option>CAD</option><option>AUD</option><option>GBP</option></select></label>
+      <label>Rate to MAD<input name="rateToMad" type="number" min="0.000001" step="0.000001" placeholder="Automatic after FX fetch"></label>
+      <label>Actual MAD settlement<input name="actualMadAmount" type="number" min="0" step="0.01" placeholder="Optional bank result"></label>
+      <label>Category<input name="category" placeholder="Optional category"></label>
+      <label>Reference<input name="reference" placeholder="Payout or campaign ID"></label>
+      <label class="full">Note<textarea name="note" rows="2" placeholder="Optional note"></textarea></label>
+      <button class="primary" type="submit">Save transaction</button>
+    </form>
+  </article>
+</section>
+<section class="panel ledger-panel" aria-labelledby="ledger-heading">
+  <h2 id="ledger-heading">Recent ledger</h2>
+  <p>Original amounts stay visible beside their saved MAD conversion.</p>
+  <div class="table-wrap"><table><thead><tr><th>Date</th><th>Type</th><th>Original</th><th>MAD</th><th>Direction</th><th>Note</th></tr></thead><tbody id="transaction-rows"><tr><td colspan="6" class="status">No transactions yet.</td></tr></tbody></table></div>
+</section>
