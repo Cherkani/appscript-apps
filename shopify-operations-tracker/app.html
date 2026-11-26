@@ -9,6 +9,23 @@
       document.getElementById('app-status').textContent = message;
     }
 
+    function navigateToSection(event) {
+      const link = event.currentTarget;
+      const target = document.querySelector(link.getAttribute('href'));
+      if (!target) return;
+      event.preventDefault();
+      target.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      document.querySelectorAll('.nav-item').forEach(item => {
+        item.classList.toggle('active', item === link);
+        if (item === link) item.setAttribute('aria-current', 'page');
+        else item.removeAttribute('aria-current');
+      });
+      history.replaceState(null, '', link.getAttribute('href'));
+      target.focus({ preventScroll: true });
+    }
+
+    document.querySelectorAll('.nav-item').forEach(link => link.addEventListener('click', navigateToSection));
+
     function render(data) {
       const balances = data.balances || {};
       document.getElementById('kpi-capital').textContent = money(balances.initialCapital);
@@ -131,6 +148,16 @@
       }).withFailureHandler(function(error) {
         setStatus(`Setup failed: ${error.message || error}`);
       }).setupStorePilot();
+    });
+
+    document.getElementById('demo-button').addEventListener('click', function() {
+      setStatus('Loading five-account demo data…');
+      google.script.run.withSuccessHandler(function() {
+        setStatus('Demo data loaded. Refreshing dashboard…');
+        load();
+      }).withFailureHandler(function(error) {
+        setStatus(`Demo data was not loaded: ${error.message || error}`);
+      }).fillStorePilotDemoData();
     });
 
     document.getElementById('store-form').addEventListener('submit', function(event) {

@@ -34,7 +34,16 @@ Implement the StorePilot Ledger Google Apps Script + Google Sheets application d
 - Escaped user-controlled values before rendering them into dashboard HTML.
 - Added estimated MAD, actual MAD settlement, and FX/bank adjustment fields for transaction-level reconciliation.
 - Added a VM-based contract test for the Apps Script finance core in `tests/apps-script-core.test.js`.
+- Added `.clasp.json`, `.claspignore`, and `upload-to-appscript.sh` configured for the provided Apps Script project.
+- Added `.mcp.json` for Chrome DevTools MCP `--autoConnect` using the signed-in testing browser.
+- Expanded `12_smoke.gs` to seed five demo Shopify stores/accounts with capital, products, payouts, ads, subscriptions, debts, debt payments, withdrawals, and three demo FX rates.
+- Fixed sidebar navigation: all targets now resolve, sections scroll into view, active state updates, and keyboard focus remains visible.
 - Added local `package.json` test command.
+- Added direct Apps Script entry points `createStorePilotSheets()` and
+  `fillStorePilotDemoData()` for one-click setup and protected five-account
+  demo loading.
+- Added a dashboard `Load demo data` button that invokes the protected demo
+  loader and refreshes the KPIs/charts.
 
 ## Verification
 
@@ -42,6 +51,12 @@ Implement the StorePilot Ledger Google Apps Script + Google Sheets application d
 - `for f in *.gs; do node --check < "$f" || exit 1; done` — passed.
 - Client JavaScript extraction syntax check — passed.
 - `appsscript.json` JSON validation — passed.
+- `clasp status` — passed; upload set resolves to the intended root `.gs`/`.html` files.
+- `clasp push` — stopped safely with `No credentials found`.
+- Remote debugging checkbox was confirmed enabled in Chrome, but `127.0.0.1:9222` is not reachable from the agent sandbox; browser MCP reconnect is required.
+- Rich demo seed source and all local tests/syntax checks — passed; the seed itself still requires Apps Script runtime execution.
+- Wrapper entry points, README instructions, automated tests, and all `.gs`
+  syntax checks — passed.
 - Browser smoke attempt — not completed: the container Chrome process fails with a crashpad/sandbox restriction before rendering the file.
 
 ## Current limitation
@@ -50,4 +65,4 @@ The Apps Script integration has not yet been deployed to a Google Sheet, so `Spr
 
 ## Next action
 
-Deploy to a test Google Sheet, run setup/FX/smoke flows, and perform browser QA before marking the goal complete. Local tests cannot prove Apps Script runtime behavior; the local Chrome smoke attempt is also unavailable in this container.
+Run `clasp login` with the Google account that owns the script, then `./upload-to-appscript.sh`; after deployment, run setup/FX/smoke flows and browser QA before marking the goal complete.

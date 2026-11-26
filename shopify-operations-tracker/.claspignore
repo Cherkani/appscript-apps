@@ -1,0 +1,10 @@
+src/**
+tests/**
+tasks/**
+.codex/**
+node_modules/**
+package.json
+README.md
+*.md
+*.test.js
+.mcp.json

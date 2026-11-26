@@ -1,16 +1,18 @@
 <div class="shell">
   <aside class="sidebar">
     <div class="brand">StorePilot <span>Ledger</span></div>
-    <div class="nav-label">Control room</div>
-    <a class="nav-item active" href="#dashboard">Overview</a>
-    <a class="nav-item" href="#transactions">Transactions</a>
-    <a class="nav-item" href="#payouts">Payouts</a>
-    <a class="nav-item" href="#ads">Ad spend</a>
-    <div class="nav-label">Obligations</div>
-    <a class="nav-item" href="#subscriptions">Subscriptions</a>
-    <a class="nav-item" href="#debts">Debts</a>
+    <nav aria-label="Primary navigation">
+      <div class="nav-label">Control room</div>
+      <a class="nav-item active" aria-current="page" href="#dashboard">Overview</a>
+      <a class="nav-item" href="#transactions">Transactions</a>
+      <a class="nav-item" href="#payouts">Payouts</a>
+      <a class="nav-item" href="#ads">Ad spend</a>
+      <div class="nav-label">Obligations</div>
+      <a class="nav-item" href="#subscriptions">Subscriptions</a>
+      <a class="nav-item" href="#debts">Debts</a>
+    </nav>
   </aside>
-  <main class="main">
+  <main class="main" id="dashboard" tabindex="-1">
     <div class="eyebrow">Financial control room · MAD reporting</div>
     <h1>Know where the store stands.</h1>
     <p class="intro">Track capital, payouts, expenses, ads, obligations, and debt without confusing investment with profit.</p>
@@ -18,6 +20,7 @@
       <select id="store-select" aria-label="Store"><option value="all">All stores</option></select>
       <select id="month-select" aria-label="Month"><option value="all">All time</option></select>
       <button class="primary" id="setup-button">Set up spreadsheet</button>
+      <button id="demo-button">Load demo data</button>
       <button id="refresh-button">Refresh</button>
     </div>
     <section class="kpis" aria-label="Financial summary">

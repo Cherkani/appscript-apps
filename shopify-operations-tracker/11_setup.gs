@@ -32,6 +32,16 @@ function setupStorePilot() {
   return { ok: true, sheets: STOREPILOT_SHEETS.map(function(item) { return item.name; }) };
 }
 
+/**
+ * Public one-click entry point for creating the StorePilot tabs.
+ *
+ * This is intentionally non-destructive: existing tabs are reused, headers
+ * are refreshed, and unrelated tabs are left untouched.
+ */
+function createStorePilotSheets() {
+  return setupStorePilot();
+}
+
 function getStorePilotSetupStatus() {
   var ss = SpreadsheetApp.getActiveSpreadsheet();
   var existing = STOREPILOT_SHEETS.filter(function(definition) {
