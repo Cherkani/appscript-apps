@@ -3,6 +3,8 @@
     let latestRates = [];
     const charts = {};
     let statusTimer = null;
+    let dashboardLoadTimer = null;
+    let dashboardLoadSequence = 0;
     const money = value => `${Number(value || 0).toLocaleString('en-MA', { maximumFractionDigits: 2 })} MAD`;
     const escapeHtml = value => String(value ?? '').replace(/[&<>\'"]/g, character => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', "'": '&#39;', '"': '&quot;' }[character]));
 
@@ -40,9 +42,31 @@
       const link = event.currentTarget;
       event.preventDefault();
       setActiveView(link.getAttribute('href').slice(1), true);
+      setMobileNavigation(false);
     }
 
     document.querySelectorAll('.nav-item').forEach(link => link.addEventListener('click', navigateToSection));
+    const mobileNavToggle = document.getElementById('mobile-nav-toggle');
+    const mobileNavBackdrop = document.getElementById('mobile-nav-backdrop');
+    const sidebar = document.getElementById('app-sidebar');
+    function setMobileNavigation(open, returnFocus) {
+      sidebar.classList.toggle('is-open', open);
+      sidebar.inert = window.innerWidth <= 900 && !open;
+      mobileNavBackdrop.classList.toggle('is-visible', open);
+      document.body.classList.toggle('mobile-nav-open', open);
+      mobileNavToggle.setAttribute('aria-expanded', String(open));
+      mobileNavToggle.setAttribute('aria-label', open ? 'Close navigation' : 'Open navigation');
+      mobileNavToggle.innerHTML = `<i class="fa-solid ${open ? 'fa-xmark' : 'fa-bars'}" aria-hidden="true"></i>`;
+      if (open) sidebar.querySelector('.nav-item')?.focus();
+      else if (returnFocus) mobileNavToggle.focus();
+    }
+    mobileNavToggle.addEventListener('click', () => setMobileNavigation(mobileNavToggle.getAttribute('aria-expanded') !== 'true'));
+    mobileNavBackdrop.addEventListener('click', () => setMobileNavigation(false, true));
+    sidebar.inert = window.innerWidth <= 900;
+    window.addEventListener('resize', () => {
+      if (window.innerWidth > 900) setMobileNavigation(false);
+      else sidebar.inert = !sidebar.classList.contains('is-open');
+    });
     window.addEventListener('hashchange', () => setActiveView(window.location.hash.slice(1), false));
     window.addEventListener('popstate', () => setActiveView(window.location.hash.slice(1), false));
     setActiveView(window.location.hash.slice(1), false);
@@ -56,8 +80,12 @@
       if (event.target.closest('.modal-close, .modal-cancel') || event.target.classList.contains('modal-backdrop')) closeModal();
     });
     document.addEventListener('keydown', event => {
+      if (event.key === 'Escape') {
+        if (activeModal) closeModal();
+        else if (mobileNavToggle.getAttribute('aria-expanded') === 'true') setMobileNavigation(false, true);
+        return;
+      }
       if (!activeModal) return;
-      if (event.key === 'Escape') { closeModal(); return; }
       if (event.key === 'Tab') {
         const controls = [...activeModal.querySelectorAll('button:not([disabled]),input:not([disabled]),select:not([disabled]),textarea:not([disabled]),[href]')].filter(el => el.offsetParent !== null);
         if (!controls.length) return;
@@ -81,6 +109,16 @@
         : 'No rates cached yet.';
 
       const stores = data.stores || [];
+      const setupReady = Boolean(data.setup && data.setup.ready);
+      const hasRecords = stores.length > 0 || (data.transactions || []).length > 0;
+      const demoData = data.demoData || { hasDemoData: false };
+      document.getElementById('setup-tool').hidden = setupReady;
+      document.getElementById('demo-tool').hidden = !setupReady;
+      const demoButton = document.getElementById('demo-button');
+      demoButton.disabled = !setupReady || hasRecords;
+      demoButton.title = !setupReady ? 'Run first-time setup before loading sample records.' : hasRecords ? 'Demo data only loads into an empty tracker.' : 'Add sample records to preview dashboard charts.';
+      document.getElementById('erase-demo-button').hidden = !demoData.hasDemoData;
+      document.getElementById('refresh-button').disabled = !setupReady;
       document.querySelectorAll('[data-requires-store]').forEach(button => {
         button.disabled = stores.length === 0;
         button.title = stores.length ? '' : 'Add a store first to create this record.';
@@ -160,8 +198,8 @@
 
       renderCharts(data.aggregates || {});
 
-      if (data.setup && !data.setup.ready) {
-        setStatus('Spreadsheet setup is not complete. Use “Set up spreadsheet” to create the data model.');
+      if (!setupReady) {
+        setStatus('Spreadsheet setup is not complete. Run First-time setup from the sidebar.');
       } else {
         setStatus('Dashboard ready.');
       }
@@ -239,21 +277,133 @@
         buttons.innerHTML = `<button type="button" class="page-btn" data-page="${page - 1}" aria-label="Previous page"${page <= 1 ? ' disabled' : ''}><i class="fas fa-chevron-left" aria-hidden="true"></i></button>${pageButtons}<button type="button" class="page-btn" data-page="${page + 1}" aria-label="Next page"${page >= totalPages ? ' disabled' : ''}><i class="fas fa-chevron-right" aria-hidden="true"></i></button>`;
       });
     }
-    function load() {
+    function load(completionMessage) {
+      const requestId = ++dashboardLoadSequence;
+      clearTimeout(dashboardLoadTimer);
       setStatus('Loading dashboard…');
+      dashboardLoadTimer = setTimeout(() => {
+        if (requestId === dashboardLoadSequence) setStatus('Dashboard could not be loaded yet. Check the connection and use Refresh data to retry.');
+      }, 20000);
       const filters = {
         storeId: document.getElementById('store-select').value === 'all' ? '' : document.getElementById('store-select').value,
         month: document.getElementById('month-select').value === 'all' ? '' : document.getElementById('month-select').value
       };
-      google.script.run.withSuccessHandler(render).withFailureHandler(function(error) {
+      google.script.run.withSuccessHandler(function(data) {
+        if (requestId !== dashboardLoadSequence) return;
+        clearTimeout(dashboardLoadTimer);
+        render(data);
+        if (completionMessage) setStatus(completionMessage);
+      }).withFailureHandler(function(error) {
+        if (requestId !== dashboardLoadSequence) return;
+        clearTimeout(dashboardLoadTimer);
         setStatus(`Unable to load dashboard: ${error.message || error}`);
       }).getStorePilotDashboardData(filters);
     }
 
+    const chartPalette = ['#0284c7', '#0f766e', '#f97316', '#4572c4', '#7c3aed', '#64748b'];
+    function chartHost(canvasId) {
+      const canvas = document.getElementById(canvasId);
+      let fallback = canvas.parentElement.querySelector('.chart-fallback');
+      if (!fallback) {
+        fallback = document.createElement('div');
+        fallback.className = 'chart-fallback';
+        canvas.insertAdjacentElement('afterend', fallback);
+      }
+      canvas.hidden = true;
+      return fallback;
+    }
+
+    function chartEmpty(host) {
+      host.innerHTML = '<div class="chart-empty">No chart data for this period yet.</div>';
+    }
+
+    function renderLineFallback(canvasId, labels, series) {
+      const host = chartHost(canvasId);
+      const usable = series.filter(item => (item.values || []).some(value => Number(value) !== 0));
+      if (!labels.length || !usable.length) { chartEmpty(host); return; }
+      const width = 520, height = 190, left = 44, right = 12, top = 16, bottom = 30;
+      const values = usable.flatMap(item => item.values.map(Number).filter(Number.isFinite));
+      const max = Math.max(1, ...values), min = Math.min(0, ...values), span = max - min || 1;
+      const x = index => left + (labels.length < 2 ? (width - left - right) / 2 : index * (width - left - right) / (labels.length - 1));
+      const y = value => top + (max - Number(value || 0)) * (height - top - bottom) / span;
+      const grid = Array.from({ length: 4 }, (_, i) => {
+        const gy = top + i * (height - top - bottom) / 3;
+        const value = max - i * span / 3;
+        return `<line class="chart-grid" x1="${left}" y1="${gy}" x2="${width - right}" y2="${gy}"/><text x="${left - 7}" y="${gy + 4}" text-anchor="end">${Math.round(value).toLocaleString()}</text>`;
+      }).join('');
+      const labelStep = Math.max(1, Math.ceil(labels.length / 5));
+      const xLabels = labels.map((label, index) => index % labelStep === 0 || index === labels.length - 1 ? `<text x="${x(index)}" y="${height - 5}" text-anchor="middle">${escapeHtml(String(label).slice(5, 10) || label)}</text>` : '').join('');
+      const lines = usable.map(item => {
+        const points = item.values.map((value, index) => `${x(index)},${y(value)}`).join(' ');
+        return `<polyline points="${points}" fill="none" stroke="${item.color}" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/>`;
+      }).join('');
+      const legend = usable.map(item => `<span class="chart-legend-item"><i class="chart-legend-dot" style="background:${item.color}"></i>${escapeHtml(item.label)}</span>`).join('');
+      host.innerHTML = `<svg viewBox="0 0 ${width} ${height}" role="img" aria-label="${escapeHtml(usable.map(item => item.label).join(', '))} by date">${grid}${lines}${xLabels}</svg><div class="chart-legend">${legend}</div>`;
+    }
+
+    function renderBarFallback(canvasId, labels, values) {
+      const host = chartHost(canvasId);
+      const entries = labels.map((label, index) => ({ label, value: Number(values[index]) || 0 })).slice(-12);
+      if (!entries.some(item => item.value > 0)) { chartEmpty(host); return; }
+      const width = 520, height = 190, left = 42, right = 12, top = 16, bottom = 34;
+      const max = Math.max(1, ...entries.map(item => item.value));
+      const slot = (width - left - right) / entries.length;
+      const bars = entries.map((item, index) => {
+        const barWidth = Math.max(5, slot * .58), barHeight = Math.max(1, item.value / max * (height - top - bottom));
+        const bx = left + index * slot + (slot - barWidth) / 2, by = height - bottom - barHeight;
+        const label = String(item.label).slice(5, 10) || item.label;
+        return `<rect x="${bx}" y="${by}" width="${barWidth}" height="${barHeight}" rx="4" fill="#0284c7"><title>${escapeHtml(item.label)} · ${Math.round(item.value).toLocaleString()} MAD</title></rect>${index % Math.max(1, Math.ceil(entries.length / 6)) === 0 ? `<text x="${bx + barWidth / 2}" y="${height - 7}" text-anchor="middle">${escapeHtml(label)}</text>` : ''}`;
+      }).join('');
+      const grid = [0, 1, 2].map(i => { const gy = top + i * (height - top - bottom) / 2; return `<line class="chart-grid" x1="${left}" y1="${gy}" x2="${width - right}" y2="${gy}"/>`; }).join('');
+      host.innerHTML = `<svg viewBox="0 0 ${width} ${height}" role="img" aria-label="Payouts by date">${grid}${bars}</svg>`;
+    }
+
+    function renderDonutFallback(canvasId, labels, values) {
+      const host = chartHost(canvasId);
+      let entries = labels.map((label, index) => ({ label, value: Number(values[index]) || 0 })).filter(item => item.value > 0);
+      if (!entries.length) { chartEmpty(host); return; }
+      entries.sort((a, b) => b.value - a.value);
+      if (entries.length > 5) entries = [...entries.slice(0, 4), { label: 'Other', value: entries.slice(4).reduce((sum, item) => sum + item.value, 0) }];
+      const total = entries.reduce((sum, item) => sum + item.value, 0), radius = 64, circumference = 2 * Math.PI * radius;
+      let offset = 0;
+      const arcs = entries.map((item, index) => {
+        const length = circumference * item.value / total, visible = Math.max(0, length - 2), color = chartPalette[index % chartPalette.length];
+        const circle = `<circle cx="105" cy="105" r="${radius}" fill="none" stroke="${color}" stroke-width="25" stroke-dasharray="${visible} ${circumference - visible}" stroke-dashoffset="${-offset}" transform="rotate(-90 105 105)"><title>${escapeHtml(item.label)} · ${money(item.value)}</title></circle>`;
+        offset += length;
+        return circle;
+      }).join('');
+      const legend = entries.map((item, index) => `<span class="chart-legend-item" title="${escapeHtml(item.label)}"><i class="chart-legend-dot" style="background:${chartPalette[index % chartPalette.length]}"></i>${escapeHtml(item.label.length > 28 ? item.label.slice(0, 25) + '…' : item.label)} · ${money(item.value)}</span>`).join('');
+      host.innerHTML = `<svg viewBox="0 0 520 210" role="img" aria-label="${escapeHtml(labels.join(', '))} breakdown"><circle cx="105" cy="105" r="${radius}" fill="none" stroke="#edf2f7" stroke-width="25"/>${arcs}<text x="105" y="102" text-anchor="middle" style="font-weight:700;fill:#0f172a">${money(total)}</text><text x="105" y="122" text-anchor="middle">Total</text></svg><div class="chart-legend">${legend}</div>`;
+    }
+
+    function renderChartFallbacks(aggregates) {
+      const cash = aggregates.cashMovement || {};
+      renderLineFallback('cash-chart', cash.labels || [], [
+        { label: 'Inflows', values: cash.inflows || [], color: '#0284c7' },
+        { label: 'Outflows', values: cash.outflows || [], color: '#f97316' },
+        { label: 'Tracked cash', values: cash.cashBalance || [], color: '#4572c4' }
+      ]);
+      const expenses = aggregates.expenses || {};
+      renderDonutFallback('expense-chart', expenses.labels || [], expenses.values || []);
+      const payouts = aggregates.payouts || {};
+      renderBarFallback('payout-chart', payouts.labels || [], payouts.values || []);
+      const currencies = aggregates.currencies || {};
+      renderDonutFallback('currency-chart', currencies.labels || [], currencies.values || []);
+      const ads = aggregates.ads || {};
+      renderLineFallback('ads-chart', ads.labels || [], [{ label: 'Ad spend', values: ads.values || [], color: '#f97316' }]);
+    }
+
     function renderCharts(aggregates) {
-      if (typeof Chart === 'undefined') return;
-      Object.values(charts).forEach(chart => chart.destroy());
       const cash = aggregates.cashMovement || { labels: [], inflows: [], outflows: [] };
+      const expenses = aggregates.expenses || { labels: [], values: [] };
+      const payouts = aggregates.payouts || { labels: [], values: [] };
+      const currencies = aggregates.currencies || { labels: [], values: [] };
+      const ads = aggregates.ads || { labels: [], values: [] };
+      if (typeof Chart === 'undefined') { renderChartFallbacks(aggregates); return; }
+      document.querySelectorAll('.chart-fallback').forEach(fallback => fallback.remove());
+      document.querySelectorAll('.dashboard-grid canvas').forEach(canvas => { canvas.hidden = false; });
+      Object.values(charts).forEach(chart => chart.destroy());
+      try {
       charts.cash = new Chart(document.getElementById('cash-chart'), {
         type: 'line', data: { labels: cash.labels, datasets: [
           { label: 'Inflows', data: cash.inflows, borderColor: '#0ea5e9', backgroundColor: 'rgba(14,165,233,.12)', fill: true, tension: .35 },
@@ -261,51 +411,73 @@
           { label: 'Tracked cash', data: cash.cashBalance || [], borderColor: '#7967a8', borderDash: [5, 4], fill: false, tension: .35 }
         ] }, options: { responsive: true, maintainAspectRatio: false, plugins: { legend: { position: 'bottom' } } }
       });
-      const expenses = aggregates.expenses || { labels: [], values: [] };
       charts.expenses = new Chart(document.getElementById('expense-chart'), {
         type: 'doughnut', data: { labels: expenses.labels, datasets: [{ data: expenses.values, backgroundColor: ['#0ea5e9', '#38bdf8', '#4572c4', '#0f766e', '#f97316'] }] },
         options: { responsive: true, maintainAspectRatio: false, plugins: { legend: { position: 'bottom' } } }
       });
-      const payouts = aggregates.payouts || { labels: [], values: [] };
       charts.payouts = new Chart(document.getElementById('payout-chart'), {
         type: 'bar', data: { labels: payouts.labels, datasets: [{ label: 'Payouts MAD', data: payouts.values, backgroundColor: '#0ea5e9', borderRadius: 5 }] },
         options: { responsive: true, maintainAspectRatio: false, plugins: { legend: { display: false } } }
       });
-      const currencies = aggregates.currencies || { labels: [], values: [] };
       charts.currencies = new Chart(document.getElementById('currency-chart'), {
         type: 'doughnut', data: { labels: currencies.labels, datasets: [{ data: currencies.values, backgroundColor: ['#0ea5e9', '#38bdf8', '#4572c4', '#f97316'] }] },
         options: { responsive: true, maintainAspectRatio: false, plugins: { legend: { position: 'bottom' } } }
       });
-      const ads = aggregates.ads || { labels: [], values: [] };
       charts.ads = new Chart(document.getElementById('ads-chart'), {
         type: 'line', data: { labels: ads.labels, datasets: [{ label: 'Ads MAD', data: ads.values, borderColor: '#f97316', backgroundColor: 'rgba(249,115,22,.14)', fill: true, tension: .35 }] },
         options: { responsive: true, maintainAspectRatio: false, plugins: { legend: { position: 'bottom' } } }
       });
+      } catch (error) {
+        Object.values(charts).forEach(chart => { try { chart.destroy(); } catch (_) {} });
+        Object.keys(charts).forEach(key => delete charts[key]);
+        renderChartFallbacks(aggregates);
+      }
     }
 
-    document.getElementById('refresh-button').addEventListener('click', load);
+    document.getElementById('refresh-button').addEventListener('click', () => load('Dashboard refreshed.'));
     document.getElementById('store-select').addEventListener('change', load);
     document.getElementById('month-select').addEventListener('change', load);
     document.getElementById('setup-button').addEventListener('click', function() {
+      const button = this;
+      button.disabled = true;
       setStatus('Creating StorePilot sheets…');
       google.script.run.withSuccessHandler(function() {
-        setStatus('Spreadsheet setup complete. Fetching free exchange rates…');
-        google.script.run.withSuccessHandler(load).withFailureHandler(function(error) {
-          setStatus(`Setup completed, but FX rates could not be fetched: ${error.message || error}`);
+        setStatus('Spreadsheet ready. Fetching exchange rates…');
+        google.script.run.withSuccessHandler(function() {
+          load('First-time setup complete.');
+        }).withFailureHandler(function(error) {
+          load(`Setup is complete, but exchange rates could not be fetched: ${error.message || error}`);
         }).fetchStorePilotExchangeRates();
       }).withFailureHandler(function(error) {
+        button.disabled = false;
         setStatus(`Setup failed: ${error.message || error}`);
       }).setupStorePilot();
     });
 
     document.getElementById('demo-button').addEventListener('click', function() {
+      const button = this;
+      button.disabled = true;
       setStatus('Loading five-account demo data…');
       google.script.run.withSuccessHandler(function() {
-        setStatus('Demo data loaded. Refreshing dashboard…');
-        load();
+        load('Demo data loaded. The dashboard charts are ready.');
       }).withFailureHandler(function(error) {
+        button.disabled = false;
         setStatus(`Demo data was not loaded: ${error.message || error}`);
       }).fillStorePilotDemoData();
+    });
+
+    document.getElementById('erase-demo-button').addEventListener('click', function() {
+      if (!window.confirm('Erase only rows created by StorePilot demo data? Your other records will be kept.')) return;
+      const button = this;
+      button.disabled = true;
+      setStatus('Erasing demo data…');
+      google.script.run.withSuccessHandler(function(result) {
+        const retained = result.retainedDemoStores ? ` ${result.retainedDemoStores} demo store(s) were kept because they still contain your records.` : '';
+        load(`Removed ${result.deletedRows} demo rows.${retained}`);
+      }).withFailureHandler(function(error) {
+        button.disabled = false;
+        setStatus(`Demo data could not be erased: ${error.message || error}`);
+      }).eraseStorePilotDemoData();
     });
 
     document.getElementById('store-form').addEventListener('submit', function(event) {

@@ -16,6 +16,7 @@ function getStorePilotDashboardData(filters) {
   if (!setup.ready) {
     return {
       setup: setup,
+      demoData: { hasDemoData: false, taggedRows: 0 },
       stores: [],
       payouts: [], adSpend: [], products: [], subscriptions: [],
       rates: [],
@@ -32,6 +33,7 @@ function getStorePilotDashboardData(filters) {
   if (filters.month) transactions = transactions.filter(function(row) { return storePilotDateKey_(row.date).slice(0, 7) === filters.month; });
   return {
     setup: setup,
+    demoData: getStorePilotDemoDataStatus(),
     stores: getStorePilotStores(),
     availableMonths: Array.from(new Set(allTransactions.map(function(row) { return storePilotDateKey_(row.date).slice(0, 7); }).filter(Boolean))).sort().reverse(),
     payouts: getStorePilotPayouts(),

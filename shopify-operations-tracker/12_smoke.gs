@@ -145,3 +145,86 @@ function seedStorePilotRichDemoData() {
     dashboard: getStorePilotDashboardData()
   };
 }
+
+function getStorePilotDemoDataStatus() {
+  var definitions = [
+    ['2_capital', 'capitalId'], ['3_transactions', 'transactionId'], ['4_exchange_rates', 'rateId'],
+    ['5_products', 'itemId'], ['6_payouts', 'payoutId'], ['7_ad_spend', 'adSpendId'],
+    ['8_subscriptions', 'subscriptionId'], ['9_debts', 'debtId'], ['10_debt_payments', 'paymentId']
+  ];
+  var setup = getStorePilotSetupStatus();
+  if (!setup.ready) return { hasDemoData: false, taggedRows: 0, hasDemoStores: false };
+  var taggedRows = definitions.reduce(function(total, definition) {
+    return total + storePilotObjectsFromSheet_(storePilotSheet_(definition[0])).filter(function(row) {
+      return String(row[definition[1]] || '').indexOf('demo-') === 0;
+    }).length;
+  }, 0);
+  var hasDemoStores = getStorePilotStores().some(storePilotIsDemoStore_);
+  return { hasDemoData: taggedRows > 0, taggedRows: taggedRows, hasDemoStores: hasDemoStores };
+}
+
+function eraseStorePilotDemoData() {
+  var setup = getStorePilotSetupStatus();
+  if (!setup.ready) throw new Error('Complete first-time setup before removing demo data.');
+
+  var stores = getStorePilotStores();
+  var demoStores = stores.filter(storePilotIsDemoStore_);
+  var demoStoreIds = demoStores.map(function(store) { return store.storeId; });
+  var demoSubscriptionIds = getStorePilotSubscriptions().filter(function(row) {
+    return String(row.subscriptionId || '').indexOf('demo-') === 0;
+  }).map(function(row) { return row.subscriptionId; });
+
+  var definitions = [
+    ['2_capital', 'capitalId'], ['3_transactions', 'transactionId'], ['4_exchange_rates', 'rateId'],
+    ['5_products', 'itemId'], ['6_payouts', 'payoutId'], ['7_ad_spend', 'adSpendId'],
+    ['8_subscriptions', 'subscriptionId'], ['9_debts', 'debtId'], ['10_debt_payments', 'paymentId']
+  ];
+  var removedBySheet = {};
+  definitions.forEach(function(definition) {
+    removedBySheet[definition[0]] = storePilotDeleteDemoRows_(definition[0], definition[1]);
+  });
+  if (demoSubscriptionIds.length) {
+    removedBySheet['12_reminders'] = storePilotDeleteRowsWhere_('12_reminders', function(row) {
+      return demoSubscriptionIds.indexOf(row.subscriptionId) !== -1;
+    });
+  }
+
+  var referenceSheets = ['2_capital', '3_transactions', '5_products', '6_payouts', '7_ad_spend', '8_subscriptions', '9_debts'];
+  var removableStoreIds = demoStoreIds.filter(function(storeId) {
+    return !referenceSheets.some(function(sheetName) {
+      return storePilotObjectsFromSheet_(storePilotSheet_(sheetName)).some(function(row) { return row.storeId === storeId; });
+    });
+  });
+  removedBySheet['1_stores'] = storePilotDeleteRowsWhere_('1_stores', function(row) {
+    return removableStoreIds.indexOf(row.storeId) !== -1;
+  });
+
+  var deletedRows = Object.keys(removedBySheet).reduce(function(total, name) { return total + removedBySheet[name]; }, 0);
+  return {
+    deletedRows: deletedRows,
+    removedBySheet: removedBySheet,
+    retainedDemoStores: demoStoreIds.length - removableStoreIds.length,
+    demoData: getStorePilotDemoDataStatus()
+  };
+}
+
+function storePilotIsDemoStore_(store) {
+  return /^Demo\s/i.test(String(store.storeName || '')) && /^demo-[a-z0-9-]+\.myshopify\.com$/i.test(String(store.shopifyDomain || ''));
+}
+
+function storePilotDeleteDemoRows_(sheetName, key) {
+  return storePilotDeleteRowsWhere_(sheetName, function(row) {
+    return String(row[key] || '').indexOf('demo-') === 0;
+  });
+}
+
+function storePilotDeleteRowsWhere_(sheetName, predicate) {
+  var sheet = storePilotSheet_(sheetName);
+  var rows = storePilotObjectsFromSheet_(sheet);
+  var deleteRowNumbers = [];
+  rows.forEach(function(row, index) {
+    if (predicate(row)) deleteRowNumbers.push(index + 2);
+  });
+  deleteRowNumbers.reverse().forEach(function(rowNumber) { sheet.deleteRow(rowNumber); });
+  return deleteRowNumbers.length;
+}

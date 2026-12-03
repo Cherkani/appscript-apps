@@ -53,15 +53,16 @@ clasp open-script
 
 ## Initialize the spreadsheet
 
-In Apps Script, choose the function in the toolbar dropdown and click **Run**. First run:
+For normal setup, open the web app and choose **First-time setup** in the sidebar. It creates the tracker tabs and headers, then fetches exchange rates; no spreadsheet IDs or other settings are needed in the app. The setup action disappears once all tracker sheets exist.
+
+If you prefer to initialize from the Apps Script editor, choose the function in the toolbar dropdown and click **Run**:
 
 1. `createStorePilotSheets()` — creates or repairs the tracker tabs and headers.
 2. `fetchStorePilotExchangeRates()` — fetches the current CAD/AUD/GBP reference rates into the spreadsheet.
 3. Optional: `createStorePilotFxTrigger()` — schedules daily rate refreshes.
 4. Optional: `createStorePilotReminderTrigger()` — schedules upcoming-bill reminders.
-5. Optional: `fillStorePilotDemoData()` — adds sample records to an empty tracker spreadsheet.
 
-Google will request the Apps Script permissions the first time you run functions. Review and authorize them in Google's prompt. The demo loader intentionally stops when stores or transactions already exist; keep sample data in a separate blank test spreadsheet.
+Google will request the Apps Script permissions the first time you run functions. Review and authorize them in Google's prompt. From the app sidebar, **Load demo data** adds five sample stores and related finance records to an empty tracker so the dashboard charts can be previewed. **Erase demo data** removes only seed-tagged rows and removes a demo store only when no remaining records use it. Keep demo data in a separate blank test spreadsheet; the loader intentionally refuses to mix it with existing stores or transactions.
 
 ## Deploy and open the app
 
@@ -97,6 +98,8 @@ The tests run against pure finance logic. They do not exercise Apps Script servi
 Use the deployed web app URL while signed into an account allowed by the deployment. Check navigation, forms, tables, dashboard filters, empty states, and narrow-screen layout. Use a test spreadsheet with demo data for end-to-end testing. Browser checks against Apps Script are needed to verify `google.script.run` and spreadsheet-backed behavior.
 
 Each data area has its own sidebar screen and table. The store and month selectors in the top bar apply across the lists; the search field on each table searches only that list. Use the rows-per-page selector and page controls to move through longer histories. Add actions open a dialog, and successful saves refresh the displayed data. Processing appears while a request is running; brief completion notices fade away, while errors stay visible until replaced.
+
+On phones, open the navigation with the menu button in the top bar; it closes after choosing a screen, tapping outside it, or pressing Escape. Dashboard charts use SVG fallbacks when Chart.js is unavailable, and show an empty state when the selected period has no chart data.
 
 ## Safety and data
 
