@@ -1,63 +1,107 @@
 # StorePilot Ledger
 
-StorePilot Ledger is a Google Apps Script + Google Sheets finance tracker for Shopify stores. It tracks capital, product costs, Shopify payouts, Facebook ad spend, recurring bills, debts, and CAD/AUD/GBP values converted into MAD.
+StorePilot Ledger is a Google Apps Script web app backed by Google Sheets. It tracks Shopify store capital, payouts, product costs, ad spend, subscriptions, debts, and currency conversions reported in MAD.
 
-## Local verification
+## How the project is connected
 
-```bash
-npm test
-for f in *.gs; do node --check < "$f" || exit 1; done
-sed -n '/<script>/,/<\/script>/p' app.html | sed '1d;$d' | node --check
+There are three separate pieces:
+
+1. **This local folder** contains the source files you edit.
+2. **The Apps Script project** receives the `.gs`, `.html`, and manifest files when you run `clasp push`.
+3. **The Google spreadsheet** stores the tracker data. The Apps Script project must be bound to that spreadsheet.
+
+The root `.clasp.json` identifies the Apps Script project and its parent spreadsheet. Current connection:
+
+- Spreadsheet ID: `1C9HnQ8bJ4PwuFC6M2fPsh8Z1qVDJn-g-UYjUjt6MCXY`
+- Apps Script project ID: `1TYyUZSkVzPsDqMC7B9p_9mPBZRzd1hM-StNDwTnNIaI_TpGiv8IresRs`
+
+Keep `.clasp.json` in the project root. If you connect a different spreadsheet, create or open its **bound** Apps Script project first, then update the IDs in `.clasp.json` before pushing. Never point the config at a production spreadsheet by accident.
+
+## First-time setup on a Windows computer
+
+Install Node.js LTS if `node` and `npm` are unavailable. Then open Command Prompt or PowerShell and install clasp:
+
+```bat
+npm install --global @google/clasp
+clasp --version
 ```
 
-## Deploy to a test Google Sheet
+Sign in with the Google account that can edit the spreadsheet and Apps Script project:
 
-1. Create a new blank Google Sheet for testing.
-2. Open **Extensions → Apps Script**.
-3. Create Apps Script files matching the `.gs` and `.html` files in this folder.
-4. Copy `appsscript.json` settings into the Apps Script manifest.
-5. Run `createStorePilotSheets()` once and approve the requested permissions.
-6. Run `fetchStorePilotExchangeRates()` once to seed CAD/AUD/GBP → MAD rates.
-7. Run `createStorePilotFxTrigger()` for the daily free rate refresh.
-8. Run `createStorePilotReminderTrigger()` for daily upcoming-bill checks.
-9. Optional: run `fillStorePilotDemoData()` in a blank test sheet. It creates five demo Shopify stores with rich sample data.
-
-### One-click Apps Script functions
-
-In the Apps Script editor, choose and run these functions from the function
-dropdown:
-
-- `createStorePilotSheets()` creates or repairs the 13 StorePilot tabs and
-  headers without deleting unrelated tabs or rows.
-- `fillStorePilotDemoData()` fills a blank test spreadsheet with five demo
-  Shopify accounts, capital, products, payouts, Facebook ads, subscriptions,
-  debts, debt payments, withdrawals, FX rates, and reminders.
-
-The dashboard also exposes this as the **Load demo data** button after the web
-app is redeployed. It is protected by the same blank-ledger check.
-
-The demo loader is intentionally protected: it stops if stores or ledger
-transactions already exist. Use a separate blank spreadsheet for demo data.
-10. Deploy → New deployment → Web app, then open the generated URL.
-
-The public Frankfurter endpoint is used without an API key. Rates are cached in `4_exchange_rates`; manual transaction rates remain supported when an API rate is missing or the bank settlement differs.
-
-## Automatic upload with clasp
-
-The project is already configured for the provided Apps Script project in `.clasp.json`. On a machine where you can authenticate with the Google account that owns the script:
-
-```bash
-cd shopify-operations-tracker
+```bat
 clasp login
-./upload-to-appscript.sh
 ```
 
-The upload includes the root `.gs` and `.html` files plus `appsscript.json`. It excludes `src/`, `tests/`, `tasks/`, `.codex/`, and local documentation. The upload command intentionally does not use `--force`; review any remote-change prompt before overwriting files.
+Complete Google authorization in the browser. From the tracker folder, verify the connection and upload the project files:
 
-## Connected Chrome testing
+```bat
+cd C:\projects\said\shopify-operations-tracker
+clasp status
+clasp push
+```
 
-`.mcp.json` configures Chrome DevTools MCP with `--autoConnect`. With Chrome remote debugging enabled at `chrome://inspect/#remote-debugging`, restart or reconnect the agent session so it can request access to the signed-in testing browser. Keep unrelated tabs closed while connected.
+If clasp reports **Skipping push** even though this is a newly connected project and the remote project has no work to preserve, use `clasp push --force` once to seed it. Force replaces the remote Apps Script source files with the local upload set; confirm the project ID first. Later, use ordinary `clasp push` and review any overwrite prompt.
 
-## Safety
+Open the bound spreadsheet and its Apps Script editor with:
 
-Use a test spreadsheet first. `setupStorePilot()` creates the required sheets and named ranges but does not delete unrelated sheets. Do not connect production Shopify or payment data until the test flows are verified.
+```bat
+clasp open-container
+clasp open-script
+```
+
+`open-container` opens the spreadsheet; `open-script` opens the code editor. If `open-container` says `Parent ID not set`, check that `.clasp.json` has the correct `parentId` and that the Apps Script project is actually bound to the spreadsheet.
+
+## Initialize the spreadsheet
+
+In Apps Script, choose the function in the toolbar dropdown and click **Run**. First run:
+
+1. `createStorePilotSheets()` — creates or repairs the tracker tabs and headers.
+2. `fetchStorePilotExchangeRates()` — fetches the current CAD/AUD/GBP reference rates into the spreadsheet.
+3. Optional: `createStorePilotFxTrigger()` — schedules daily rate refreshes.
+4. Optional: `createStorePilotReminderTrigger()` — schedules upcoming-bill reminders.
+5. Optional: `fillStorePilotDemoData()` — adds sample records to an empty tracker spreadsheet.
+
+Google will request the Apps Script permissions the first time you run functions. Review and authorize them in Google's prompt. The demo loader intentionally stops when stores or transactions already exist; keep sample data in a separate blank test spreadsheet.
+
+## Deploy and open the app
+
+After the source is pushed and spreadsheet setup is complete, in Apps Script:
+
+1. Select **Deploy → New deployment**.
+2. Choose **Web app** as the deployment type.
+3. Set **Execute as** and **Who has access** for your intended use.
+4. Click **Deploy**, complete any authorization prompt, and open the web app URL.
+
+When changing code later, run `clasp push`, then update the deployment through **Deploy → Manage deployments → Edit** (or create a new deployment) and refresh the web app URL. A code push alone does not necessarily update an existing deployed version.
+
+## Daily development loop
+
+1. Edit `.gs` or `.html` files in this folder.
+2. Run the local checks below when you want a quick code check.
+3. Run `clasp status` and confirm the configured project is the intended one.
+4. Run `clasp push` to upload the Apps Script files.
+5. Update the web app deployment if required, then refresh and check the affected screen.
+
+The upload includes root `.gs` and `.html` files plus `appsscript.json`. `.claspignore` excludes local-only folders and documentation such as `src/`, `tests/`, `tasks/`, and `.codex/`. The Bash helper `upload-to-appscript.sh` just runs `clasp push`; use it in Git Bash or WSL. In Command Prompt or PowerShell, run `clasp push` directly.
+
+## Local checks
+
+```bat
+npm test
+```
+
+The tests run against pure finance logic. They do not exercise Apps Script services, Google Sheets, or the deployed browser UI.
+
+## UI testing
+
+Use the deployed web app URL while signed into an account allowed by the deployment. Check navigation, forms, tables, dashboard filters, empty states, and narrow-screen layout. Use a test spreadsheet with demo data for end-to-end testing. Browser checks against Apps Script are needed to verify `google.script.run` and spreadsheet-backed behavior.
+
+Each data area has its own sidebar screen and table. The store and month selectors in the top bar apply across the lists; the search field on each table searches only that list. Use the rows-per-page selector and page controls to move through longer histories. Add actions open a dialog, and successful saves refresh the displayed data. Processing appears while a request is running; brief completion notices fade away, while errors stay visible until replaced.
+
+## Safety and data
+
+- Start with a test spreadsheet. `createStorePilotSheets()` preserves unrelated tabs and existing rows.
+- `fillStorePilotDemoData()` is for a blank test spreadsheet and will refuse to mix demo rows into existing store/transaction data.
+- Avoid uploading real customer, payment, or Shopify production data until the test flow is verified.
+- Keep credentials and OAuth tokens out of this repository and the README.
+- The app uses the public Frankfurter endpoint for reference exchange rates; manual rates remain available when needed.

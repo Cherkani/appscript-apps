@@ -2,6 +2,13 @@ var STOREPILOT_SUPPORTED_CURRENCIES = ['CAD', 'AUD', 'GBP'];
 var STOREPILOT_REPORTING_CURRENCY = 'MAD';
 var STOREPILOT_INFLOW_TYPES = ['capital', 'payout', 'revenue', 'other_income'];
 
+function storePilotDateKey_(value) {
+  if (value instanceof Date && !isNaN(value.getTime())) {
+    return Utilities.formatDate(value, Session.getScriptTimeZone(), 'yyyy-MM-dd');
+  }
+  return String(value || '').slice(0, 10);
+}
+
 function storePilotRoundMoney_(value) {
   return Math.round((Number(value) + Number.EPSILON) * 100) / 100;
 }

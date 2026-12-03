@@ -2,11 +2,20 @@
   (function() {
     let latestRates = [];
     const charts = {};
+    let statusTimer = null;
     const money = value => `${Number(value || 0).toLocaleString('en-MA', { maximumFractionDigits: 2 })} MAD`;
     const escapeHtml = value => String(value ?? '').replace(/[&<>\'"]/g, character => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', "'": '&#39;', '"': '&quot;' }[character]));
 
     function setStatus(message) {
-      document.getElementById('app-status').textContent = message;
+      const status = document.getElementById('app-status');
+      status.textContent = message;
+      const busy = /^(Loading|Saving|Creating|Fetching|Refreshing)/i.test(message);
+      const isError = /(unable|failed|could not|not loaded|not complete)/i.test(message);
+      status.classList.toggle('is-busy', busy);
+      status.classList.toggle('is-error', isError);
+      status.classList.remove('is-hidden');
+      clearTimeout(statusTimer);
+      if (!busy && !isError) statusTimer = setTimeout(() => status.classList.add('is-hidden'), 2800);
     }
 
     function setActiveView(view, updateUrl) {
@@ -23,7 +32,7 @@
       });
       const heading = document.querySelector(`.view-section.is-active h1, .view-section.is-active h2`);
       if (heading) heading.focus({ preventScroll: true });
-      if (updateUrl) history.replaceState(null, '', `#${activeView}`);
+      if (updateUrl) history.pushState({ view: activeView }, '', `#${activeView}`);
       return activeView;
     }
 
@@ -35,7 +44,27 @@
 
     document.querySelectorAll('.nav-item').forEach(link => link.addEventListener('click', navigateToSection));
     window.addEventListener('hashchange', () => setActiveView(window.location.hash.slice(1), false));
+    window.addEventListener('popstate', () => setActiveView(window.location.hash.slice(1), false));
     setActiveView(window.location.hash.slice(1), false);
+
+    let activeModal = null;
+    let modalOpener = null;
+    function closeModal() { if (!activeModal) return; activeModal.classList.remove('is-open'); activeModal.setAttribute('aria-hidden', 'true'); document.body.classList.remove('modal-open'); activeModal = null; if (modalOpener) modalOpener.focus(); modalOpener = null; }
+    document.addEventListener('click', event => {
+      const opener = event.target.closest('[data-open-modal]');
+      if (opener) { modalOpener = opener; activeModal = document.getElementById(opener.dataset.openModal); if (activeModal) { activeModal.classList.add('is-open'); activeModal.setAttribute('aria-hidden', 'false'); document.body.classList.add('modal-open'); activeModal.querySelectorAll('input[type="date"]').forEach(input => { if (!input.value) { const now = new Date(); input.value = [now.getFullYear(),String(now.getMonth()+1).padStart(2,'0'),String(now.getDate()).padStart(2,'0')].join('-'); } }); if (opener.dataset.debtId) { const picker = activeModal.querySelector('[name="debtId"]'); if (picker) picker.value = opener.dataset.debtId; } const first = activeModal.querySelector('input:not([type="hidden"]),select,textarea'); if (first) first.focus(); } return; }
+      if (event.target.closest('.modal-close, .modal-cancel') || event.target.classList.contains('modal-backdrop')) closeModal();
+    });
+    document.addEventListener('keydown', event => {
+      if (!activeModal) return;
+      if (event.key === 'Escape') { closeModal(); return; }
+      if (event.key === 'Tab') {
+        const controls = [...activeModal.querySelectorAll('button:not([disabled]),input:not([disabled]),select:not([disabled]),textarea:not([disabled]),[href]')].filter(el => el.offsetParent !== null);
+        if (!controls.length) return;
+        if (event.shiftKey && document.activeElement === controls[0]) { event.preventDefault(); controls[controls.length - 1].focus(); }
+        else if (!event.shiftKey && document.activeElement === controls[controls.length - 1]) { event.preventDefault(); controls[0].focus(); }
+      }
+    });
 
     function render(data) {
       const balances = data.balances || {};
@@ -52,10 +81,15 @@
         : 'No rates cached yet.';
 
       const stores = data.stores || [];
+      document.querySelectorAll('[data-requires-store]').forEach(button => {
+        button.disabled = stores.length === 0;
+        button.title = stores.length ? '' : 'Add a store first to create this record.';
+        button.setAttribute('aria-disabled', String(stores.length === 0));
+      });
       const selectedStore = document.getElementById('store-select').value;
       document.getElementById('store-select').innerHTML = '<option value="all">All stores</option>' + stores.map(store => `<option value="${escapeHtml(store.storeId)}">${escapeHtml(store.storeName)}</option>`).join('');
       if (stores.some(store => store.storeId === selectedStore)) document.getElementById('store-select').value = selectedStore;
-      const months = [...new Set((data.transactions || []).map(row => String(row.date || '').slice(0, 7)).filter(Boolean))].sort().reverse();
+      const months = data.availableMonths || [...new Set((data.transactions || []).map(row => String(row.date || '').slice(0, 7)).filter(Boolean))].sort().reverse();
       const selectedMonth = document.getElementById('month-select').value;
       document.getElementById('month-select').innerHTML = '<option value="all">All time</option>' + months.map(month => `<option value="${month}">${month}</option>`).join('');
       if (months.includes(selectedMonth)) document.getElementById('month-select').value = selectedMonth;
@@ -71,11 +105,42 @@
       });
 
       const rows = data.transactions || [];
+      const storeNames = Object.fromEntries(stores.map(store => [store.storeId, store.storeName]));
+      const activeStore = document.getElementById('store-select').value;
+      const activeMonth = document.getElementById('month-select').value;
+      const monthKey = value => {
+        if (value instanceof Date && !isNaN(value.getTime())) return `${value.getFullYear()}-${String(value.getMonth() + 1).padStart(2, '0')}`;
+        const text = String(value || '');
+        const iso = text.match(/\d{4}-\d{2}/);
+        if (iso) return iso[0];
+        const parsed = new Date(text);
+        return isNaN(parsed.getTime()) ? '' : `${parsed.getFullYear()}-${String(parsed.getMonth() + 1).padStart(2, '0')}`;
+      };
+      const filterRows = (items, dateField) => (items || []).filter(item =>
+        (activeStore === 'all' || item.storeId === activeStore) &&
+        (activeMonth === 'all' || monthKey(item[dateField]) === activeMonth)
+      );
       document.getElementById('transaction-rows').innerHTML = rows.length
-        ? rows.map(row => `<tr><td>${escapeHtml(row.date)}</td><td>${escapeHtml(row.type)}</td><td>${escapeHtml(row.amount || 0)} ${escapeHtml(row.currency)}</td><td>${money(row.madAmount)}</td><td>${escapeHtml(row.direction)}</td><td>${escapeHtml(row.note)}</td></tr>`).join('')
-        : '<tr><td colspan="6" class="status">No transactions yet.</td></tr>';
+        ? rows.map(row => `<tr><td>${escapeHtml(row.date)}</td><td>${escapeHtml(storeNames[row.storeId] || '—')}</td><td><span class="type-pill">${escapeHtml(row.type)}</span></td><td>${escapeHtml(row.amount || 0)} ${escapeHtml(row.currency)}</td><td>${money(row.madAmount)}</td><td>${escapeHtml(row.direction)}</td><td>${escapeHtml(row.note || '—')}</td></tr>`).join('')
+        : '<tr><td colspan="7" class="empty-cell">No transactions yet. Add your first transaction to start the ledger.</td></tr>';
+      document.getElementById('store-rows').innerHTML = stores.length
+        ? stores.map(store => `<tr><td><strong>${escapeHtml(store.storeName)}</strong></td><td>${escapeHtml(store.shopifyDomain)}</td><td>${escapeHtml(store.defaultCurrency)}</td><td><span class="status-pill">${store.active ? 'Active' : 'Inactive'}</span></td></tr>`).join('')
+        : '<tr><td colspan="4" class="empty-cell">No stores yet. Add a store before recording activity.</td></tr>';
+      const renderRows = (id, items, cols, rowFn, label) => { const body = document.getElementById(id); if (body) body.innerHTML = items.length ? items.map(rowFn).join('') : `<tr><td colspan="${cols}" class="empty-cell">No ${label} yet.</td></tr>`; };
+      renderRows('payout-rows', filterRows(data.payouts, 'payoutDate'), 6, item => `<tr><td>${escapeHtml(item.payoutDate)}</td><td>${escapeHtml(storeNames[item.storeId] || '—')}</td><td>${escapeHtml(item.grossAmount)} ${escapeHtml(item.currency)}</td><td>${escapeHtml(item.fees)}</td><td><strong>${escapeHtml(item.netAmount)} ${escapeHtml(item.currency)}</strong></td><td>${escapeHtml(item.reference || '—')}</td></tr>`, 'payouts');
+      renderRows('ads-rows', filterRows(data.adSpend, 'date'), 6, item => `<tr><td>${escapeHtml(item.date)}</td><td>${escapeHtml(storeNames[item.storeId] || '—')}</td><td>${escapeHtml(item.campaignName || '—')}</td><td>${escapeHtml(item.adAccount || '—')}</td><td>${escapeHtml(item.amount)} ${escapeHtml(item.currency)}</td><td>${escapeHtml(item.objective || '—')}</td></tr>`, 'ad spend records');
+      renderRows('product-rows', filterRows(data.products, 'purchaseDate'), 7, item => `<tr><td>${escapeHtml(item.purchaseDate)}</td><td>${escapeHtml(storeNames[item.storeId] || '—')}</td><td><strong>${escapeHtml(item.productName)}</strong></td><td>${escapeHtml(item.sku || '—')}</td><td>${escapeHtml(item.supplier || '—')}</td><td>${escapeHtml(item.quantity)}</td><td>${escapeHtml(item.totalPrice)} ${escapeHtml(item.currency)}</td></tr>`, 'product purchases');
+      renderRows('subscription-rows', filterRows(data.subscriptions, 'nextBillingDate'), 6, item => `<tr><td><strong>${escapeHtml(item.name)}</strong></td><td>${escapeHtml(item.provider || '—')}</td><td>${escapeHtml(item.scope || 'store')}</td><td>${escapeHtml(item.amount)} ${escapeHtml(item.currency)}</td><td>${escapeHtml(item.frequency || 'monthly')}</td><td>${escapeHtml(item.nextBillingDate || '—')}</td></tr>`, 'subscriptions');
+      const debts = data.debts || [];
+      const filteredDebts = filterRows(debts, 'dueDate');
+      renderRows('debt-rows', filteredDebts, 8, item => `<tr><td><strong>${escapeHtml(item.personEntity)}</strong></td><td>${escapeHtml(item.debtType)}</td><td>${escapeHtml(item.direction === 'i_owe' ? 'I owe' : 'Owed to me')}</td><td>${escapeHtml(storeNames[item.storeId] || 'Global')}</td><td>${escapeHtml(item.originalAmount)} ${escapeHtml(item.currency)}</td><td><strong>${money(item.remainingMadAmount)}</strong></td><td>${escapeHtml(item.dueDate || '—')}</td><td>${Number(item.remainingMadAmount) > 0 ? `<button type="button" class="button-secondary table-action" data-open-modal="debt-payment-modal" data-debt-id="${escapeHtml(item.debtId)}">Record payment</button>` : '<span class="status-pill">Settled</span>'}</td></tr>`, 'debts');
+      const debtPicker = document.getElementById('debt-payment-select');
+      if (debtPicker) debtPicker.innerHTML = '<option value="">Choose a debt</option>' + debts.filter(item => Number(item.remainingMadAmount) > 0).map(item => `<option value="${escapeHtml(item.debtId)}">${escapeHtml(item.personEntity)} · ${money(item.remainingMadAmount)} remaining</option>`).join('');
 
-      const bills = data.upcomingBills || [];
+      const bills = (data.upcomingBills || []).filter(item =>
+        (activeStore === 'all' || !item.storeId || item.storeId === activeStore) &&
+        (activeMonth === 'all' || monthKey(item.nextBillingDate) === activeMonth)
+      );
       document.getElementById('obligations-empty').textContent = bills.length
         ? bills.map(item => `${escapeHtml(item.nextBillingDate)}: ${escapeHtml(item.name)} · ${money(item.madAmount)}`).join(' | ')
         : 'No bills due in the next 30 days.';
@@ -83,9 +148,9 @@
         ? bills.map(item => `<div class="obligation-item"><strong>${escapeHtml(item.name)}</strong><span>${escapeHtml(item.nextBillingDate)} · ${money(item.madAmount)} · ${escapeHtml(item.frequency)}</span></div>`).join('')
         : '';
 
-      const debts = data.debts || [];
-      document.getElementById('debt-list').innerHTML = debts.length
-        ? debts.map(debt => {
+      const summaryDebts = filterRows(debts, 'dueDate');
+      document.getElementById('debt-list').innerHTML = summaryDebts.length
+        ? summaryDebts.map(debt => {
             const original = Number(debt.madAmount || 0);
             const remaining = Number(debt.remainingMadAmount || 0);
             const paidPercent = original ? Math.min(100, Math.round(((original - remaining) / original) * 100)) : 0;
@@ -100,8 +165,80 @@
       } else {
         setStatus('Dashboard ready.');
       }
+      refreshTableSearches();
     }
 
+    function installTableSearches() {
+      document.querySelectorAll('.view-section .table-wrap').forEach((tableWrap, index) => {
+        if (tableWrap.previousElementSibling?.classList.contains('table-tools')) return;
+        const tbody = tableWrap.querySelector('tbody');
+        if (!tbody) return;
+        const toolbar = document.createElement('div');
+        toolbar.className = 'table-tools';
+        toolbar.innerHTML = `<label class="table-search"><i class="fas fa-search" aria-hidden="true"></i><input type="search" aria-label="Search table ${index + 1}" placeholder="Search this table" data-table-search="${index}"></label><span class="table-count" aria-live="polite"></span>`;
+        tableWrap.parentNode.insertBefore(toolbar, tableWrap);
+        const pagination = document.createElement('div');
+        pagination.className = 'table-pagination';
+        pagination.innerHTML = `<label class="table-page-size">Rows per page <select aria-label="Rows per page"><option>10</option><option>25</option><option>50</option></select></label><div class="table-page-buttons"></div>`;
+        tableWrap.after(pagination);
+        toolbar.querySelector('input').addEventListener('input', () => {
+          pagination.dataset.page = '1';
+          refreshTableSearches();
+        });
+        pagination.querySelector('select').addEventListener('change', () => {
+          pagination.dataset.page = '1';
+          refreshTableSearches();
+        });
+        pagination.addEventListener('click', event => {
+          const button = event.target.closest('button[data-page]');
+          if (!button || button.disabled) return;
+          pagination.dataset.page = button.dataset.page;
+          refreshTableSearches();
+        });
+      });
+    }
+
+    function refreshTableSearches() {
+      document.querySelectorAll('.view-section .table-tools').forEach(toolbar => {
+        const query = toolbar.querySelector('input').value.trim().toLocaleLowerCase();
+        const tableWrap = toolbar.nextElementSibling;
+        const tbody = tableWrap.querySelector('tbody');
+        const pagination = tableWrap.nextElementSibling;
+        const size = Number(pagination.querySelector('select').value) || 10;
+        const rows = [...tbody.querySelectorAll('tr:not([data-search-empty])')];
+        const dataRows = rows.filter(row => !row.querySelector('.empty-cell') && row.cells.length > 1);
+        const matching = dataRows.filter(row => !query || row.textContent.toLocaleLowerCase().includes(query));
+        const totalPages = Math.ceil(matching.length / size);
+        const page = Math.min(Math.max(1, Number(pagination.dataset.page) || 1), Math.max(totalPages, 1));
+        pagination.dataset.page = String(page);
+        const first = (page - 1) * size;
+        const visibleRows = new Set(matching.slice(first, first + size));
+        dataRows.forEach(row => { row.hidden = !visibleRows.has(row); });
+        rows.filter(row => !dataRows.includes(row)).forEach(row => { row.hidden = Boolean(query) || matching.length > 0; });
+        let noResults = tbody.querySelector('[data-search-empty]');
+        if (query && matching.length === 0) {
+          if (!noResults) {
+            noResults = document.createElement('tr');
+            noResults.dataset.searchEmpty = 'true';
+            noResults.innerHTML = `<td class="empty-cell" colspan="${tbody.closest('table').rows[0]?.cells.length || 1}">No matching records. Try another search.</td>`;
+            tbody.appendChild(noResults);
+          }
+          noResults.hidden = false;
+        } else if (noResults) noResults.hidden = true;
+        const start = matching.length ? first + 1 : 0;
+        const end = Math.min(first + size, matching.length);
+        toolbar.querySelector('.table-count').textContent = `${start}–${end} of ${matching.length} ${matching.length === 1 ? 'record' : 'records'}${query ? ' matching' : ''}`;
+        const buttons = pagination.querySelector('.table-page-buttons');
+        if (totalPages <= 1) { buttons.innerHTML = ''; return; }
+        const startPage = Math.max(1, Math.min(page - 2, totalPages - 4));
+        const endPage = Math.min(totalPages, startPage + 4);
+        const pageButtons = Array.from({ length: endPage - startPage + 1 }, (_, i) => {
+          const number = startPage + i;
+          return `<button type="button" class="page-btn${number === page ? ' active' : ''}" data-page="${number}" aria-label="Page ${number}"${number === page ? ' aria-current="page"' : ''}>${number}</button>`;
+        }).join('');
+        buttons.innerHTML = `<button type="button" class="page-btn" data-page="${page - 1}" aria-label="Previous page"${page <= 1 ? ' disabled' : ''}><i class="fas fa-chevron-left" aria-hidden="true"></i></button>${pageButtons}<button type="button" class="page-btn" data-page="${page + 1}" aria-label="Next page"${page >= totalPages ? ' disabled' : ''}><i class="fas fa-chevron-right" aria-hidden="true"></i></button>`;
+      });
+    }
     function load() {
       setStatus('Loading dashboard…');
       const filters = {
@@ -119,29 +256,29 @@
       const cash = aggregates.cashMovement || { labels: [], inflows: [], outflows: [] };
       charts.cash = new Chart(document.getElementById('cash-chart'), {
         type: 'line', data: { labels: cash.labels, datasets: [
-          { label: 'Inflows', data: cash.inflows, borderColor: '#1f8a83', backgroundColor: 'rgba(31,138,131,.12)', fill: true, tension: .35 },
-          { label: 'Outflows', data: cash.outflows, borderColor: '#e8755d', backgroundColor: 'rgba(232,117,93,.08)', fill: true, tension: .35 },
+          { label: 'Inflows', data: cash.inflows, borderColor: '#0ea5e9', backgroundColor: 'rgba(14,165,233,.12)', fill: true, tension: .35 },
+          { label: 'Outflows', data: cash.outflows, borderColor: '#f97316', backgroundColor: 'rgba(249,115,22,.08)', fill: true, tension: .35 },
           { label: 'Tracked cash', data: cash.cashBalance || [], borderColor: '#7967a8', borderDash: [5, 4], fill: false, tension: .35 }
         ] }, options: { responsive: true, maintainAspectRatio: false, plugins: { legend: { position: 'bottom' } } }
       });
       const expenses = aggregates.expenses || { labels: [], values: [] };
       charts.expenses = new Chart(document.getElementById('expense-chart'), {
-        type: 'doughnut', data: { labels: expenses.labels, datasets: [{ data: expenses.values, backgroundColor: ['#e8755d', '#d89b3d', '#7967a8', '#1f8a83', '#101820'] }] },
+        type: 'doughnut', data: { labels: expenses.labels, datasets: [{ data: expenses.values, backgroundColor: ['#0ea5e9', '#38bdf8', '#4572c4', '#0f766e', '#f97316'] }] },
         options: { responsive: true, maintainAspectRatio: false, plugins: { legend: { position: 'bottom' } } }
       });
       const payouts = aggregates.payouts || { labels: [], values: [] };
       charts.payouts = new Chart(document.getElementById('payout-chart'), {
-        type: 'bar', data: { labels: payouts.labels, datasets: [{ label: 'Payouts MAD', data: payouts.values, backgroundColor: '#1f8a83', borderRadius: 5 }] },
+        type: 'bar', data: { labels: payouts.labels, datasets: [{ label: 'Payouts MAD', data: payouts.values, backgroundColor: '#0ea5e9', borderRadius: 5 }] },
         options: { responsive: true, maintainAspectRatio: false, plugins: { legend: { display: false } } }
       });
       const currencies = aggregates.currencies || { labels: [], values: [] };
       charts.currencies = new Chart(document.getElementById('currency-chart'), {
-        type: 'doughnut', data: { labels: currencies.labels, datasets: [{ data: currencies.values, backgroundColor: ['#1f8a83', '#d89b3d', '#7967a8', '#e8755d'] }] },
+        type: 'doughnut', data: { labels: currencies.labels, datasets: [{ data: currencies.values, backgroundColor: ['#0ea5e9', '#38bdf8', '#4572c4', '#f97316'] }] },
         options: { responsive: true, maintainAspectRatio: false, plugins: { legend: { position: 'bottom' } } }
       });
       const ads = aggregates.ads || { labels: [], values: [] };
       charts.ads = new Chart(document.getElementById('ads-chart'), {
-        type: 'line', data: { labels: ads.labels, datasets: [{ label: 'Ads MAD', data: ads.values, borderColor: '#e8755d', backgroundColor: 'rgba(232,117,93,.14)', fill: true, tension: .35 }] },
+        type: 'line', data: { labels: ads.labels, datasets: [{ label: 'Ads MAD', data: ads.values, borderColor: '#f97316', backgroundColor: 'rgba(249,115,22,.14)', fill: true, tension: .35 }] },
         options: { responsive: true, maintainAspectRatio: false, plugins: { legend: { position: 'bottom' } } }
       });
     }
@@ -178,6 +315,7 @@
       setStatus('Saving store…');
       google.script.run.withSuccessHandler(function() {
         event.target.reset();
+        closeModal();
         setStatus('Store saved.');
         load();
       }).withFailureHandler(function(error) {
@@ -195,6 +333,7 @@
       setStatus('Saving transaction…');
       google.script.run.withSuccessHandler(function() {
         event.target.reset();
+        closeModal();
         setStatus('Transaction saved.');
         load();
       }).withFailureHandler(function(error) {
@@ -224,6 +363,7 @@
         setStatus('Saving record…');
         google.script.run.withSuccessHandler(function() {
           form.reset();
+          closeModal();
           setStatus('Record saved.');
           load();
         }).withFailureHandler(function(error) {
@@ -244,12 +384,37 @@
         setStatus('Saving obligation…');
         google.script.run.withSuccessHandler(function() {
           form.reset();
+          closeModal();
           setStatus('Obligation saved.');
           load();
         }).withFailureHandler(function(error) {
           setStatus(`Obligation could not be saved: ${error.message || error}`);
         })[method](payload);
       });
+    });
+
+    document.querySelector('#subscription-form select[name="storeId"]').addEventListener('change', function(event) {
+      document.querySelector('#subscription-form select[name="scope"]').value = event.target.value ? 'store' : 'global';
+    });
+
+    document.querySelector('#debt-payment-form select[name="currency"]').addEventListener('change', function(event) {
+      setOperationRate(document.getElementById('debt-payment-form'), event.target.value);
+    });
+    document.getElementById('debt-payment-form').addEventListener('submit', function(event) {
+      event.preventDefault();
+      const form = event.target;
+      const payment = Object.fromEntries(new FormData(form).entries());
+      payment.amount = Number(payment.amount);
+      payment.rateToMad = payment.rateToMad ? Number(payment.rateToMad) : null;
+      setStatus('Saving debt payment…');
+      google.script.run.withSuccessHandler(function() {
+        form.reset();
+        closeModal();
+        setStatus('Debt payment saved and balance updated.');
+        load();
+      }).withFailureHandler(function(error) {
+        setStatus(`Debt payment could not be saved: ${error.message || error}`);
+      }).saveStorePilotDebtPayment(payment);
     });
 
     document.querySelector('#product-form select[name="currency"]').addEventListener('change', event => setOperationRate(document.getElementById('product-form'), event.target.value));
@@ -262,6 +427,7 @@
       setStatus('Saving product cost…');
       google.script.run.withSuccessHandler(function() {
         event.target.reset();
+        closeModal();
         setStatus('Product cost saved.');
         load();
       }).withFailureHandler(function(error) {
@@ -269,6 +435,7 @@
       }).saveStorePilotProductPurchase(payload);
     });
 
+    installTableSearches();
     load();
   })();
 </script>

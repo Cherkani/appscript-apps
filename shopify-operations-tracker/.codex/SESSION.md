@@ -71,3 +71,23 @@ The Apps Script integration has not yet been deployed to a Google Sheet, so `Spr
 ## Next action
 
 Run `clasp login` with the Google account that owns the script, then `./upload-to-appscript.sh`; after deployment, run setup/FX/smoke flows and browser QA before marking the goal complete.
+
+## UI parity redesign (active)
+
+- Goal: make StorePilot feel and behave like `C:\projects\said\management` while keeping StorePilot's spreadsheet schema and financial business logic.
+- Reused the management app's dark blue gradient sidebar, active navigation treatment, pale blue dashboard background, blue action buttons, table header/row styles, modal surfaces, and processing-oriented interaction approach.
+- Converted Transactions, Payouts, Ad spend, Products, Subscriptions, and Debts into distinct list screens with top-right add actions and modal forms. Existing Apps Script save functions remain the form handlers.
+- Dashboard data response now includes the existing payout/ad/product/subscription getters; each list is rendered using escaped values.
+- Added dialog open/close, Escape handling, keyboard focus containment, inline empty states, and closing dialogs after successful saves.
+- Local verification: `npm test` passed (8 tests); Apps Script and inline browser JavaScript syntax checks passed.
+- Remaining: browser QA against the deployed Apps Script UI, check modal behavior visually, and push updated files after review. Do not mark goal complete before runtime/browser verification.
+- Added debt register payment actions that open a preselected payment dialog and call the existing `saveStorePilotDebtPayment()` backend. The payment form refreshes the debt balance and transaction ledger after success.
+- Refined modal date defaults to local browser date and added browser-history navigation between sidebar views.
+- Follow-up verification: `npm test` (8/8 passed), `.gs` syntax, inline client JavaScript syntax, sidebar target and modal target checks, and `git diff --check` passed.
+- Added the management-style persistent top bar, Font Awesome sidebar icons, and shared store/month filters that filter each list view. Month handling now normalizes spreadsheet date values on the server and browser.
+- Add actions that need a store are disabled with an explanation until a store exists; subscriptions and global debts remain available without a store.
+- Latest local checks: `npm test` (8/8), `.gs` and inline client JS syntax, sidebar/dialog wiring, and whitespace checks all passed.
+- Applied the persistent store/month filter state to payout, ad, product, subscription, debt, upcoming-obligation, and debt-summary views; overview chart colors now follow the management app's blue palette.
+- Offline browser QA using synthetic Sheets responses verified all seven table search/pagination controls, page two navigation, one-result and no-result search states, add-store dialog and mock save, transient completion notice, and no browser console errors.
+- Responsive visual check at 390px found and fixed page-level horizontal overflow by allowing the mobile grid/navigation to shrink and wrap; the wide table now scrolls only inside its own panel.
+- Offline preview stubs `google.script.run` and disables Chart.js, so it verifies client UI behavior only. Apps Script/Sheets runtime and the real deployed interface still need a separately authorized push and browser pass.

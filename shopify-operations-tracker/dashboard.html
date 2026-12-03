@@ -3,28 +3,26 @@
     <div class="brand">StorePilot <span>Ledger</span></div>
     <nav aria-label="Primary navigation">
       <div class="nav-label">Control room</div>
-      <a class="nav-item active" aria-current="page" href="#dashboard">Overview</a>
-      <a class="nav-item" href="#transactions">Transactions</a>
-      <a class="nav-item" href="#payouts">Payouts</a>
-      <a class="nav-item" href="#ads">Ad spend</a>
-      <a class="nav-item" href="#products">Products</a>
+      <a class="nav-item active" aria-current="page" href="#dashboard"><i class="fa-solid fa-gauge-high" aria-hidden="true"></i><span>Overview</span></a>
+      <a class="nav-item" href="#stores"><i class="fa-solid fa-store" aria-hidden="true"></i><span>Stores</span></a>
+      <a class="nav-item" href="#transactions"><i class="fa-solid fa-right-left" aria-hidden="true"></i><span>Transactions</span></a>
+      <a class="nav-item" href="#payouts"><i class="fa-solid fa-arrow-trend-up" aria-hidden="true"></i><span>Payouts</span></a>
+      <a class="nav-item" href="#ads"><i class="fa-solid fa-bullhorn" aria-hidden="true"></i><span>Ad spend</span></a>
+      <a class="nav-item" href="#products"><i class="fa-solid fa-boxes-stacked" aria-hidden="true"></i><span>Products</span></a>
       <div class="nav-label">Obligations</div>
-      <a class="nav-item" href="#subscriptions">Subscriptions</a>
-      <a class="nav-item" href="#debts">Debts</a>
+      <a class="nav-item" href="#subscriptions"><i class="fa-solid fa-repeat" aria-hidden="true"></i><span>Subscriptions</span></a>
+      <a class="nav-item" href="#debts"><i class="fa-solid fa-scale-balanced" aria-hidden="true"></i><span>Debts</span></a>
     </nav>
   </aside>
   <main class="main" id="dashboard" tabindex="-1">
+    <header class="app-topbar"><div class="topbar-title"><span class="topbar-mark">SP</span><span>StorePilot <strong>Ledger</strong></span></div><div class="topbar-filters"><label class="topbar-filter"><span>Store</span><select id="store-select" aria-label="Filter by store"><option value="all">All stores</option></select></label><label class="topbar-filter"><span>Period</span><select id="month-select" aria-label="Filter by month"><option value="all">All time</option></select></label></div></header>
     <section class="view-section is-active" data-view="dashboard" aria-labelledby="overview-heading">
-    <div class="eyebrow">Financial control room · MAD reporting</div>
-    <h1 id="overview-heading">Know where the store stands.</h1>
-    <p class="intro">Track capital, payouts, expenses, ads, obligations, and debt without confusing investment with profit.</p>
-    <div class="toolbar">
-      <select id="store-select" aria-label="Store"><option value="all">All stores</option></select>
-      <select id="month-select" aria-label="Month"><option value="all">All time</option></select>
+    <header class="view-header"><div class="view-header-copy"><div class="eyebrow">Financial control room · MAD reporting</div><h1 id="overview-heading">Know where the store stands.</h1><p class="intro">Track capital, payouts, expenses, ads, obligations, and debt without confusing investment with profit.</p></div>
+    <div class="toolbar view-actions">
       <button class="primary" id="setup-button">Set up spreadsheet</button>
       <button id="demo-button">Load demo data</button>
       <button id="refresh-button">Refresh</button>
-    </div>
+    </div></header>
     <section class="kpis" aria-label="Financial summary">
       <div class="kpi"><span class="kpi-label">Initial capital</span><strong class="kpi-value" id="kpi-capital">0 MAD</strong></div>
       <div class="kpi"><span class="kpi-label">Total inflows</span><strong class="kpi-value" id="kpi-inflows">0 MAD</strong></div>
