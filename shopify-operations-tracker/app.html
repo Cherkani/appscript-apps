@@ -112,7 +112,11 @@
       const setupReady = Boolean(data.setup && data.setup.ready);
       const hasRecords = stores.length > 0 || (data.transactions || []).length > 0;
       const demoData = data.demoData || { hasDemoData: false };
-      document.getElementById('setup-tool').hidden = setupReady;
+      const setupButton = document.getElementById('setup-button');
+      setupButton.hidden = setupReady;
+      const setupState = document.getElementById('setup-state');
+      setupState.textContent = setupReady ? 'Ready' : 'Needs setup';
+      setupState.classList.toggle('is-ready', setupReady);
       document.getElementById('demo-tool').hidden = !setupReady;
       const demoButton = document.getElementById('demo-button');
       demoButton.disabled = !setupReady || hasRecords;
@@ -199,7 +203,7 @@
       renderCharts(data.aggregates || {});
 
       if (!setupReady) {
-        setStatus('Spreadsheet setup is not complete. Run First-time setup from the sidebar.');
+        setStatus('Spreadsheet setup is not complete. Open the Setup & data page to run first-time setup.');
       } else {
         setStatus('Dashboard ready.');
       }
@@ -435,8 +439,8 @@
     }
 
     document.getElementById('refresh-button').addEventListener('click', () => load('Dashboard refreshed.'));
-    document.getElementById('store-select').addEventListener('change', load);
-    document.getElementById('month-select').addEventListener('change', load);
+    document.getElementById('store-select').addEventListener('change', () => load());
+    document.getElementById('month-select').addEventListener('change', () => load());
     document.getElementById('setup-button').addEventListener('click', function() {
       const button = this;
       button.disabled = true;

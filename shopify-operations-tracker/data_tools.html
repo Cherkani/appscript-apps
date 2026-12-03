@@ -1,0 +1,39 @@
+<section class="view-section" id="setup-data" data-view="setup-data">
+  <header class="view-header">
+    <div><div class="eyebrow">Workspace</div><h1>Setup &amp; data</h1><p class="intro">Prepare the tracker, preview the dashboard with sample data, or reload your spreadsheet.</p></div>
+  </header>
+
+  <section class="data-tool-grid" aria-label="Spreadsheet actions">
+    <article class="panel data-tool-card" id="setup-tool">
+      <div class="data-tool-heading">
+        <div><div class="eyebrow">One time</div><h2>First-time setup</h2></div>
+        <span class="data-tool-state" id="setup-state">Checking</span>
+      </div>
+      <p>Creates the tracker tabs and headers, then fetches exchange rates. No spreadsheet IDs or extra settings are needed here.</p>
+      <details><summary>What does this do?</summary><p>Run this once for a new tracker spreadsheet. When setup is complete, the action is replaced with a ready status.</p></details>
+      <div class="data-tool-actions"><button class="primary" id="setup-button" type="button"><i class="fa-solid fa-wand-magic-sparkles" aria-hidden="true"></i> Run first-time setup</button></div>
+    </article>
+
+    <article class="panel data-tool-card" id="demo-tool" hidden>
+      <div class="data-tool-heading">
+        <div><div class="eyebrow">Preview</div><h2>Demo data</h2></div>
+        <span class="data-tool-state">Optional</span>
+      </div>
+      <p>Adds five sample stores and finance records so the dashboard charts and tables have something to show.</p>
+      <details><summary>What does this do?</summary><p>The seed adds capital, product purchases, payouts, ad spend, subscriptions, debts, and payments. It only runs when the tracker has no stores or transactions.</p></details>
+      <div class="data-tool-actions">
+        <button class="primary" id="demo-button" type="button"><i class="fa-solid fa-flask" aria-hidden="true"></i> Load demo data</button>
+        <button class="demo-remove-action" id="erase-demo-button" type="button" hidden><i class="fa-solid fa-eraser" aria-hidden="true"></i> Erase demo data</button>
+      </div>
+    </article>
+
+    <article class="panel data-tool-card" id="refresh-tool">
+      <div class="data-tool-heading">
+        <div><div class="eyebrow">Spreadsheet</div><h2>Refresh data</h2></div>
+      </div>
+      <p>Reloads balances, charts, and records from the connected spreadsheet.</p>
+      <details><summary>What does this do?</summary><p>Use this after another person or process changes the spreadsheet, or when you want the latest values in the app.</p></details>
+      <div class="data-tool-actions"><button id="refresh-button" type="button" disabled><i class="fa-solid fa-rotate" aria-hidden="true"></i> Refresh data</button></div>
+    </article>
+  </section>
+</section>
