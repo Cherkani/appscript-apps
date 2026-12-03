@@ -6,7 +6,9 @@ function doGet() {
 }
 
 function include(filename) {
-  return HtmlService.createHtmlOutputFromFile(filename).getContent();
+  // Evaluate partials as templates so nested includes in dashboard.html are
+  // expanded instead of being displayed literally in the rendered app.
+  return HtmlService.createTemplateFromFile(filename).evaluate().getContent();
 }
 
 function getStorePilotDashboardData(filters) {

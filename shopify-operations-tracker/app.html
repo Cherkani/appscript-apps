@@ -9,22 +9,33 @@
       document.getElementById('app-status').textContent = message;
     }
 
-    function navigateToSection(event) {
-      const link = event.currentTarget;
-      const target = document.querySelector(link.getAttribute('href'));
-      if (!target) return;
-      event.preventDefault();
-      target.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    function setActiveView(view, updateUrl) {
+      const targetView = view || 'dashboard';
+      const views = document.querySelectorAll('.view-section');
+      const exists = Array.from(views).some(section => section.dataset.view === targetView);
+      const activeView = exists ? targetView : 'dashboard';
+      views.forEach(section => section.classList.toggle('is-active', section.dataset.view === activeView));
       document.querySelectorAll('.nav-item').forEach(item => {
-        item.classList.toggle('active', item === link);
-        if (item === link) item.setAttribute('aria-current', 'page');
+        const active = item.getAttribute('href') === `#${activeView}`;
+        item.classList.toggle('active', active);
+        if (active) item.setAttribute('aria-current', 'page');
         else item.removeAttribute('aria-current');
       });
-      history.replaceState(null, '', link.getAttribute('href'));
-      target.focus({ preventScroll: true });
+      const heading = document.querySelector(`.view-section.is-active h1, .view-section.is-active h2`);
+      if (heading) heading.focus({ preventScroll: true });
+      if (updateUrl) history.replaceState(null, '', `#${activeView}`);
+      return activeView;
+    }
+
+    function navigateToSection(event) {
+      const link = event.currentTarget;
+      event.preventDefault();
+      setActiveView(link.getAttribute('href').slice(1), true);
     }
 
     document.querySelectorAll('.nav-item').forEach(link => link.addEventListener('click', navigateToSection));
+    window.addEventListener('hashchange', () => setActiveView(window.location.hash.slice(1), false));
+    setActiveView(window.location.hash.slice(1), false);
 
     function render(data) {
       const balances = data.balances || {};

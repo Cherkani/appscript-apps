@@ -7,14 +7,16 @@
       <a class="nav-item" href="#transactions">Transactions</a>
       <a class="nav-item" href="#payouts">Payouts</a>
       <a class="nav-item" href="#ads">Ad spend</a>
+      <a class="nav-item" href="#products">Products</a>
       <div class="nav-label">Obligations</div>
       <a class="nav-item" href="#subscriptions">Subscriptions</a>
       <a class="nav-item" href="#debts">Debts</a>
     </nav>
   </aside>
   <main class="main" id="dashboard" tabindex="-1">
+    <section class="view-section is-active" data-view="dashboard" aria-labelledby="overview-heading">
     <div class="eyebrow">Financial control room · MAD reporting</div>
-    <h1>Know where the store stands.</h1>
+    <h1 id="overview-heading">Know where the store stands.</h1>
     <p class="intro">Track capital, payouts, expenses, ads, obligations, and debt without confusing investment with profit.</p>
     <div class="toolbar">
       <select id="store-select" aria-label="Store"><option value="all">All stores</option></select>
@@ -40,6 +42,7 @@
       <article class="panel"><h2>Exchange rates</h2><p>Cached daily reference rates used for MAD estimates.</p><div id="rates-list" class="status">No rates cached yet.</div></article>
     </section>
     <section class="panel ledger-panel" id="debt-progress"><h2>Debt progress</h2><p>Outstanding Shopify/store and global debt.</p><div id="debt-list" class="debt-list"><span class="status">No debts recorded yet.</span></div></section>
+    </section>
     <?!= include('ledger'); ?>
     <?!= include('operations'); ?>
     <?!= include('products'); ?>

@@ -44,6 +44,11 @@ Implement the StorePilot Ledger Google Apps Script + Google Sheets application d
   demo loading.
 - Added a dashboard `Load demo data` button that invokes the protected demo
   loader and refreshes the KPIs/charts.
+- Fixed nested Apps Script HTML includes so ledger, operations, products, and
+  obligations render as sections instead of literal `<?!= include(...) ?>`
+  text.
+- Split the UI into separate sidebar-routed views for Overview, Transactions,
+  Payouts, Ad Spend, Products, Subscriptions, and Debts.
 
 ## Verification
 
