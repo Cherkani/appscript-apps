@@ -62,7 +62,7 @@ If you prefer to initialize from the Apps Script editor, choose the function in 
 3. Optional: `createStorePilotFxTrigger()` — schedules daily rate refreshes.
 4. Optional: `createStorePilotReminderTrigger()` — schedules upcoming-bill reminders.
 
-Google will request the Apps Script permissions the first time you run functions. Review and authorize them in Google's prompt. On the **Setup & data** page, **Load demo data** adds five sample stores and related finance records to an empty tracker so the dashboard charts can be previewed. **Erase demo data** removes only seed-tagged rows and removes a demo store only when no remaining records use it. Keep demo data in a separate blank test spreadsheet; the loader intentionally refuses to mix it with existing stores or transactions.
+Google will request the Apps Script permissions the first time you run functions. Review and authorize them in Google's prompt. On the **Setup & data** page, **Load demo data** appends five sample stores and related finance records so the dashboard charts can be previewed, even when the tracker already has user records. Existing rows are preserved. Running the seed again reports that demo data is already present instead of creating another copy. **Erase demo data** removes only seed-tagged rows and removes a demo store only when no remaining records use it.
 
 ## Deploy and open the app
 

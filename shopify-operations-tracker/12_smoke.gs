@@ -5,8 +5,9 @@ function seedStorePilotSmokeData() {
 /**
  * Public one-click entry point for loading the five-account demo dataset.
  *
- * The seed refuses to run when stores or transactions already exist, so it
- * cannot silently mix demo rows into a live ledger.
+ * Demo rows use reserved IDs and are appended without overwriting user rows.
+ * Re-running after a completed seed returns the existing status instead of
+ * inserting duplicates.
  */
 function fillStorePilotDemoData() {
   return seedStorePilotRichDemoData();
@@ -14,8 +15,16 @@ function fillStorePilotDemoData() {
 
 function seedStorePilotRichDemoData() {
   setupStorePilot();
-  if (getStorePilotStores().length > 0 || getStorePilotTransactions().length > 0) {
-    throw new Error('Demo seed stopped: this spreadsheet already contains stores or transactions. Use a blank test spreadsheet.');
+  var existingDemoData = getStorePilotDemoDataStatus();
+  if (existingDemoData.hasDemoData) {
+    return {
+      ok: true,
+      alreadySeeded: true,
+      seededStores: 0,
+      stores: getStorePilotStores(),
+      demoData: existingDemoData,
+      dashboard: getStorePilotDashboardData()
+    };
   }
 
   [
@@ -140,6 +149,8 @@ function seedStorePilotRichDemoData() {
   });
 
   return {
+    ok: true,
+    alreadySeeded: false,
     seededStores: accounts.length,
     stores: getStorePilotStores(),
     dashboard: getStorePilotDashboardData()

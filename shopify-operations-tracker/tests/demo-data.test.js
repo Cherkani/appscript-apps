@@ -72,16 +72,40 @@ test('demo status detects only seed-tagged rows', () => {
   assert.ok(demoTools.getStorePilotDemoDataStatus().taggedRows > 0);
 });
 
-test('demo seeding refuses to mix samples into an existing tracker', () => {
+test('demo seeding appends to populated trackers and is safe to repeat', () => {
   const rows = sampleRows();
+  Object.keys(rows).forEach(name => {
+    rows[name] = rows[name].filter(row => !Object.entries(row).some(([key, value]) =>
+      (key === 'storeId' ? name === '1_stores' : key.endsWith('Id')) && String(value || '').startsWith('demo-')));
+  });
   const demoTools = loadDemoTools(rows);
   let setupCalls = 0;
   demoTools.setupStorePilot = () => { setupCalls += 1; };
+  demoTools.getStorePilotDashboardData = () => ({ ok: true });
+  demoTools.storePilotAppendObject_ = (sheetName, row) => rows[sheetName].push(row);
+  demoTools.saveStorePilotStore = store => {
+    const saved = { ...store, storeId: `demo-store-${rows['1_stores'].length}` };
+    rows['1_stores'].push(saved);
+    return saved;
+  };
+  demoTools.saveStorePilotTransaction = transaction => rows['3_transactions'].push(transaction);
+  ['saveStorePilotProductPurchase', 'saveStorePilotPayout', 'saveStorePilotAdSpend',
+    'saveStorePilotSubscription', 'saveStorePilotDebtPayment'].forEach(name => { demoTools[name] = () => ({}); });
+  demoTools.saveStorePilotDebt = debt => ({ debtId: debt.debtId });
 
-  assert.throws(() => demoTools.fillStorePilotDemoData(), /already contains stores or transactions/);
-  assert.equal(setupCalls, 1);
-  assert.equal(rows['1_stores'].length, 3);
-  assert.equal(rows['3_transactions'].length, 3);
+  const first = demoTools.fillStorePilotDemoData();
+  const storeCount = rows['1_stores'].length;
+  const transactionCount = rows['3_transactions'].length;
+  const second = demoTools.fillStorePilotDemoData();
+
+  assert.equal(first.alreadySeeded, false);
+  assert.equal(first.seededStores, 5);
+  assert.equal(second.alreadySeeded, true);
+  assert.equal(setupCalls, 2);
+  assert.equal(rows['1_stores'].length, storeCount);
+  assert.equal(rows['3_transactions'].length, transactionCount);
+  assert.ok(rows['1_stores'].some(row => row.storeId === 'real-store'));
+  assert.ok(rows['3_transactions'].some(row => row.transactionId === 'tx-user'));
 });
 
 test('demo status still exposes cleanup when only partial sample rows remain', () => {

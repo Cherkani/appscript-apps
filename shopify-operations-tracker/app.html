@@ -110,7 +110,6 @@
 
       const stores = data.stores || [];
       const setupReady = Boolean(data.setup && data.setup.ready);
-      const hasRecords = stores.length > 0 || (data.transactions || []).length > 0;
       const demoData = data.demoData || { hasDemoData: false };
       const setupButton = document.getElementById('setup-button');
       setupButton.hidden = setupReady;
@@ -119,8 +118,12 @@
       setupState.classList.toggle('is-ready', setupReady);
       document.getElementById('demo-tool').hidden = !setupReady;
       const demoButton = document.getElementById('demo-button');
-      demoButton.disabled = !setupReady || hasRecords;
-      demoButton.title = !setupReady ? 'Run first-time setup before loading sample records.' : hasRecords ? 'Demo data only loads into an empty tracker.' : 'Add sample records to preview dashboard charts.';
+      demoButton.disabled = !setupReady || demoData.hasDemoData;
+      demoButton.title = !setupReady
+        ? 'Run first-time setup before loading sample records.'
+        : demoData.hasDemoData
+          ? 'Demo data is already present. Erase it before adding it again.'
+          : 'Add sample records while keeping existing tracker data.';
       document.getElementById('erase-demo-button').hidden = !demoData.hasDemoData;
       document.getElementById('refresh-button').disabled = !setupReady;
       document.querySelectorAll('[data-requires-store]').forEach(button => {
@@ -462,8 +465,10 @@
       const button = this;
       button.disabled = true;
       setStatus('Loading five-account demo data…');
-      google.script.run.withSuccessHandler(function() {
-        load('Demo data loaded. The dashboard charts are ready.');
+      google.script.run.withSuccessHandler(function(result) {
+        load(result && result.alreadySeeded
+          ? 'Demo data is already loaded. The dashboard has been refreshed.'
+          : 'Demo data added. Existing records were kept.');
       }).withFailureHandler(function(error) {
         button.disabled = false;
         setStatus(`Demo data was not loaded: ${error.message || error}`);
