@@ -16,6 +16,7 @@ function loadDemoTools(rows) {
   context.storePilotObjectsFromSheet_ = sheet => rows[sheet.name].map(row => ({ ...row }));
   context.getStorePilotSetupStatus = () => ({ ready: true });
   context.getStorePilotStores = () => rows['1_stores'].map(row => ({ ...row }));
+  context.getStorePilotTransactions = () => rows['3_transactions'].map(row => ({ ...row }));
   context.getStorePilotSubscriptions = () => rows['8_subscriptions'].map(row => ({ ...row }));
   return context;
 }
@@ -69,4 +70,25 @@ test('demo status detects only seed-tagged rows', () => {
 
   assert.equal(demoTools.getStorePilotDemoDataStatus().hasDemoData, true);
   assert.ok(demoTools.getStorePilotDemoDataStatus().taggedRows > 0);
+});
+
+test('demo seeding refuses to mix samples into an existing tracker', () => {
+  const rows = sampleRows();
+  const demoTools = loadDemoTools(rows);
+  let setupCalls = 0;
+  demoTools.setupStorePilot = () => { setupCalls += 1; };
+
+  assert.throws(() => demoTools.fillStorePilotDemoData(), /already contains stores or transactions/);
+  assert.equal(setupCalls, 1);
+  assert.equal(rows['1_stores'].length, 3);
+  assert.equal(rows['3_transactions'].length, 3);
+});
+
+test('demo status still exposes cleanup when only partial sample rows remain', () => {
+  const demoTools = loadDemoTools(sampleRows());
+
+  const status = demoTools.getStorePilotDemoDataStatus([], [], [[{ rateId: 'demo-rate-0' }]]);
+
+  assert.equal(status.hasDemoData, true);
+  assert.equal(status.taggedRows, 1);
 });

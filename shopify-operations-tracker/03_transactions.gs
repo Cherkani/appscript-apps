@@ -75,9 +75,10 @@ function storePilotHeaders_(sheet) {
 }
 
 function storePilotObjectsFromSheet_(sheet) {
-  if (sheet.getLastRow() < 2) return [];
-  var headers = storePilotHeaders_(sheet);
-  return sheet.getRange(2, 1, sheet.getLastRow() - 1, headers.length).getValues()
+  var values = sheet.getDataRange().getValues();
+  if (values.length < 2) return [];
+  var headers = values[0].map(String);
+  return values.slice(1)
     .filter(function(row) { return row.some(function(value) { return value !== ''; }); })
     .map(function(row) {
       var object = {};

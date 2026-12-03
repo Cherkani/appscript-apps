@@ -37,7 +37,7 @@ function getLatestStorePilotRates() {
   values.forEach(function(row) {
     var key = row[2] + ':' + row[3];
     if (!latest[key] || new Date(row[6]) > new Date(latest[key].retrievedAt)) {
-      latest[key] = { currency: row[2], quoteCurrency: row[3], rateToMad: Number(row[4]), rateDate: row[1], source: row[5], retrievedAt: row[6] };
+      latest[key] = { rateId: row[0], currency: row[2], quoteCurrency: row[3], rateToMad: Number(row[4]), rateDate: row[1], source: row[5], retrievedAt: row[6] };
     }
   });
   return Object.keys(latest).map(function(key) { return latest[key]; });

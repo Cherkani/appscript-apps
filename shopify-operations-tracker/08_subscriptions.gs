@@ -2,10 +2,11 @@ function getStorePilotSubscriptions() {
   return storePilotObjectsFromSheet_(storePilotSheet_('8_subscriptions'));
 }
 
-function getStorePilotUpcomingBills() {
+function getStorePilotUpcomingBills(subscriptions) {
   var today = new Date();
   var horizon = new Date(today.getTime() + 30 * 24 * 60 * 60 * 1000);
-  return getStorePilotSubscriptions().filter(function(item) {
+  var rows = subscriptions || getStorePilotSubscriptions();
+  return rows.filter(function(item) {
     if (item.status !== 'active' || !item.nextBillingDate) return false;
     var due = new Date(item.nextBillingDate);
     return !isNaN(due.getTime()) && due <= horizon;

@@ -146,21 +146,36 @@ function seedStorePilotRichDemoData() {
   };
 }
 
-function getStorePilotDemoDataStatus() {
-  var definitions = [
-    ['2_capital', 'capitalId'], ['3_transactions', 'transactionId'], ['4_exchange_rates', 'rateId'],
-    ['5_products', 'itemId'], ['6_payouts', 'payoutId'], ['7_ad_spend', 'adSpendId'],
-    ['8_subscriptions', 'subscriptionId'], ['9_debts', 'debtId'], ['10_debt_payments', 'paymentId']
-  ];
-  var setup = getStorePilotSetupStatus();
-  if (!setup.ready) return { hasDemoData: false, taggedRows: 0, hasDemoStores: false };
-  var taggedRows = definitions.reduce(function(total, definition) {
-    return total + storePilotObjectsFromSheet_(storePilotSheet_(definition[0])).filter(function(row) {
-      return String(row[definition[1]] || '').indexOf('demo-') === 0;
-    }).length;
-  }, 0);
-  var hasDemoStores = getStorePilotStores().some(storePilotIsDemoStore_);
-  return { hasDemoData: taggedRows > 0, taggedRows: taggedRows, hasDemoStores: hasDemoStores };
+function getStorePilotDemoDataStatus(stores, transactions, relatedRows) {
+  // The dashboard already loaded these two collections. Reuse them so checking
+  // whether demo data exists does not trigger another scan of every data tab.
+  if (!stores || !transactions) {
+    var setup = getStorePilotSetupStatus();
+    if (!setup.ready) return { hasDemoData: false, taggedRows: 0, hasDemoStores: false };
+  }
+  var storeRows = stores || getStorePilotStores();
+  var transactionRows = transactions || getStorePilotTransactions();
+  var demoRows = transactionRows.map(function(row) { return row.transactionId; });
+  var referencedStoreIds = {};
+  transactionRows.forEach(function(row) { if (row.storeId) referencedStoreIds[row.storeId] = true; });
+  (relatedRows || []).forEach(function(rows) {
+    (rows || []).forEach(function(row) {
+      if (row.storeId) referencedStoreIds[row.storeId] = true;
+      ['rateId', 'itemId', 'payoutId', 'adSpendId', 'subscriptionId', 'debtId'].forEach(function(key) {
+        if (row[key]) demoRows.push(row[key]);
+      });
+    });
+  });
+  var taggedRows = demoRows.filter(function(id) { return String(id || '').indexOf('demo-') === 0; }).length;
+  var hasDemoStores = storeRows.some(storePilotIsDemoStore_);
+  var hasEmptyDemoStore = storeRows.some(function(store) {
+    return storePilotIsDemoStore_(store) && !referencedStoreIds[store.storeId];
+  });
+  return {
+    hasDemoData: taggedRows > 0 || hasEmptyDemoStore,
+    taggedRows: taggedRows,
+    hasDemoStores: hasDemoStores
+  };
 }
 
 function eraseStorePilotDemoData() {

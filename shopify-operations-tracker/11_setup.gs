@@ -44,8 +44,10 @@ function createStorePilotSheets() {
 
 function getStorePilotSetupStatus() {
   var ss = SpreadsheetApp.getActiveSpreadsheet();
+  var availableNames = {};
+  ss.getSheets().forEach(function(sheet) { availableNames[sheet.getName()] = true; });
   var existing = STOREPILOT_SHEETS.filter(function(definition) {
-    return !!ss.getSheetByName(definition.name);
+    return !!availableNames[definition.name];
   }).map(function(definition) { return definition.name; });
   return { ready: existing.length === STOREPILOT_SHEETS.length, existingSheets: existing, totalSheets: STOREPILOT_SHEETS.length };
 }

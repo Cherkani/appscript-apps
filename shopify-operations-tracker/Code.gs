@@ -27,24 +27,38 @@ function getStorePilotDashboardData(filters) {
     };
   }
   var allTransactions = getStorePilotTransactions();
+  var stores = getStorePilotStores();
+  var subscriptions = getStorePilotSubscriptions();
+  var payouts = getStorePilotPayouts();
+  var adSpend = getStorePilotAdSpend();
+  var products = getStorePilotProducts();
+  var rates = getLatestStorePilotRates();
+  var debts = getStorePilotDebts();
   var transactions = allTransactions.slice();
   filters = filters || {};
   if (filters.storeId) transactions = transactions.filter(function(row) { return row.storeId === filters.storeId; });
   if (filters.month) transactions = transactions.filter(function(row) { return storePilotDateKey_(row.date).slice(0, 7) === filters.month; });
   return {
     setup: setup,
-    demoData: getStorePilotDemoDataStatus(),
-    stores: getStorePilotStores(),
+    demoData: getStorePilotDemoDataStatus(stores, allTransactions, [
+      rates,
+      products,
+      payouts,
+      adSpend,
+      subscriptions,
+      debts
+    ]),
+    stores: stores,
     availableMonths: Array.from(new Set(allTransactions.map(function(row) { return storePilotDateKey_(row.date).slice(0, 7); }).filter(Boolean))).sort().reverse(),
-    payouts: getStorePilotPayouts(),
-    adSpend: getStorePilotAdSpend(),
-    products: getStorePilotProducts(),
-    subscriptions: getStorePilotSubscriptions(),
-    rates: getLatestStorePilotRates(),
+    payouts: payouts,
+    adSpend: adSpend,
+    products: products,
+    subscriptions: subscriptions,
+    rates: rates,
     transactions: transactions.slice(-100).reverse(),
     balances: storePilotCalculateBalances_(transactions),
     aggregates: getStorePilotDashboardAggregates(transactions),
-    upcomingBills: getStorePilotUpcomingBills(),
-    debts: getStorePilotDebts()
+    upcomingBills: getStorePilotUpcomingBills(subscriptions),
+    debts: debts
   };
 }
