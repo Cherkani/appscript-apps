@@ -53,6 +53,8 @@ function saveStorePilotDebtPayment(payment) {
     currency: payment.currency,
     rateToMad: conversion.rateToMad,
     madAmount: conversion.madAmount,
+    rateDate: rate.rateDate,
+    rateSource: rate.source,
     note: payment.note || ''
   });
   saveStorePilotTransaction({
@@ -63,9 +65,10 @@ function saveStorePilotDebtPayment(payment) {
     category: debt.debtType === 'shopify' ? 'shopify_debt' : 'global_debt',
     direction: debt.direction === 'owed_to_me' ? 'inflow' : 'outflow',
     amount: amount,
-    currency: payment.currency,
+    currency: conversion.currency,
     rateToMad: conversion.rateToMad,
-    rateSource: 'debt_payment',
+    rateDate: rate.rateDate,
+    rateSource: rate.source,
     reference: paymentId,
     note: payment.note || ''
   });

@@ -77,4 +77,19 @@ test('save-time rate helper fetches live FX unless a manual override is supplied
   const manual = rates.context.storePilotRateForSave_('CAD', 6.85);
   assert.equal(manual.rateToMad, 6.85);
   assert.equal(manual.source, 'manual');
+
+  rates.context.UrlFetchApp.fetch = () => { throw new Error('network unavailable'); };
+  rates.context.storePilotLatestRateFor_ = () => ({ rateToMad: 6.9, rateDate: '2026-12-03' });
+  const fallback = rates.context.storePilotRateForSave_('CAD');
+  assert.equal(fallback.rateToMad, 6.9);
+  assert.equal(fallback.rateDate, '2026-12-03');
+  assert.equal(fallback.source, 'cached after live failure');
+});
+
+test('linked money records preserve the saved FX date and source in the ledger', () => {
+  for (const file of ['05_products.gs', '06_payouts.gs', '07_ads.gs', '09_debts.gs']) {
+    const source = fs.readFileSync(path.join(__dirname, '..', file), 'utf8');
+    assert.match(source, /rateDate:\s*(?:normalized|rate)\.rateDate/);
+    assert.match(source, /rateSource:\s*(?:normalized|rate)\.source/);
+  }
 });

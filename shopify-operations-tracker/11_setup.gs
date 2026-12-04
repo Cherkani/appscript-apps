@@ -3,12 +3,12 @@ var STOREPILOT_SHEETS = [
   { name: '2_capital', headers: ['capitalId', 'storeId', 'date', 'amount', 'currency', 'rateToMad', 'madAmount', 'rateSource', 'note'] },
   { name: '3_transactions', headers: ['transactionId', 'storeId', 'date', 'type', 'category', 'direction', 'amount', 'currency', 'rateToMad', 'estimatedMadAmount', 'actualMadAmount', 'fxAdjustmentMad', 'madAmount', 'rateDate', 'rateSource', 'reference', 'note'] },
   { name: '4_exchange_rates', headers: ['rateId', 'rateDate', 'baseCurrency', 'quoteCurrency', 'rate', 'source', 'retrievedAt', 'status'] },
-  { name: '5_products', headers: ['itemId', 'storeId', 'purchaseDate', 'sku', 'productName', 'variant', 'supplier', 'quantity', 'unitPrice', 'totalPrice', 'currency', 'rateToMad', 'madAmount', 'note'] },
-  { name: '6_payouts', headers: ['payoutId', 'storeId', 'payoutDate', 'grossAmount', 'fees', 'adjustments', 'netAmount', 'currency', 'rateToMad', 'madAmount', 'status', 'reference', 'note'] },
-  { name: '7_ad_spend', headers: ['adSpendId', 'storeId', 'date', 'campaignName', 'adAccount', 'amount', 'currency', 'rateToMad', 'madAmount', 'objective', 'note'] },
-  { name: '8_subscriptions', headers: ['subscriptionId', 'storeId', 'name', 'provider', 'scope', 'amount', 'currency', 'rateToMad', 'madAmount', 'frequency', 'nextBillingDate', 'reminderLeadDays', 'status', 'note'] },
-  { name: '9_debts', headers: ['debtId', 'debtType', 'storeId', 'personEntity', 'direction', 'originalAmount', 'currency', 'rateToMad', 'madAmount', 'startDate', 'dueDate', 'paidMadAmount', 'remainingMadAmount', 'status', 'note'] },
-  { name: '10_debt_payments', headers: ['paymentId', 'debtId', 'paymentDate', 'amount', 'currency', 'rateToMad', 'madAmount', 'note'] },
+  { name: '5_products', headers: ['itemId', 'storeId', 'purchaseDate', 'sku', 'productName', 'variant', 'supplier', 'quantity', 'unitPrice', 'totalPrice', 'currency', 'rateToMad', 'madAmount', 'note', 'rateDate', 'rateSource'] },
+  { name: '6_payouts', headers: ['payoutId', 'storeId', 'payoutDate', 'grossAmount', 'fees', 'adjustments', 'netAmount', 'currency', 'rateToMad', 'madAmount', 'status', 'reference', 'note', 'rateDate', 'rateSource'] },
+  { name: '7_ad_spend', headers: ['adSpendId', 'storeId', 'date', 'campaignName', 'adAccount', 'amount', 'currency', 'rateToMad', 'madAmount', 'objective', 'note', 'rateDate', 'rateSource'] },
+  { name: '8_subscriptions', headers: ['subscriptionId', 'storeId', 'name', 'provider', 'scope', 'amount', 'currency', 'rateToMad', 'madAmount', 'frequency', 'nextBillingDate', 'reminderLeadDays', 'status', 'note', 'rateDate', 'rateSource'] },
+  { name: '9_debts', headers: ['debtId', 'debtType', 'storeId', 'personEntity', 'direction', 'originalAmount', 'currency', 'rateToMad', 'madAmount', 'startDate', 'dueDate', 'paidMadAmount', 'remainingMadAmount', 'status', 'note', 'rateDate', 'rateSource'] },
+  { name: '10_debt_payments', headers: ['paymentId', 'debtId', 'paymentDate', 'amount', 'currency', 'rateToMad', 'madAmount', 'note', 'rateDate', 'rateSource'] },
   { name: '11_categories', headers: ['categoryId', 'name', 'kind', 'active'] },
   { name: '12_reminders', headers: ['reminderId', 'subscriptionId', 'dueDate', 'sentAt', 'status'] },
   { name: '13_audit_log', headers: ['auditId', 'createdAt', 'action', 'entityType', 'entityId', 'details'] }
@@ -41,6 +41,28 @@ function setupStorePilot() {
  */
 function createStorePilotSheets() {
   return setupStorePilot();
+}
+
+/**
+ * Adds newly introduced columns without rewriting or shifting existing data.
+ * Use this when upgrading an existing tracker after a schema change.
+ */
+function migrateStorePilotSchema() {
+  var ss = storePilotSpreadsheet_();
+  var migrated = [];
+  STOREPILOT_SHEETS.forEach(function(definition) {
+    var sheet = ss.getSheetByName(definition.name);
+    if (!sheet) return;
+    var lastColumn = Math.max(sheet.getLastColumn(), 1);
+    var existingHeaders = sheet.getRange(1, 1, 1, lastColumn).getValues()[0].map(String);
+    var missing = definition.headers.filter(function(header) { return existingHeaders.indexOf(header) === -1; });
+    if (!missing.length) return;
+    var startColumn = lastColumn + 1;
+    sheet.getRange(1, startColumn, 1, missing.length).setValues([missing]).setFontWeight('bold');
+    migrated.push({ sheet: definition.name, columns: missing });
+  });
+  storePilotInvalidateDashboardCache_();
+  return { ok: true, migrated: migrated };
 }
 
 function getStorePilotSetupStatus() {

@@ -44,7 +44,8 @@ function saveStorePilotPayout(payout) {
     amount: normalized.netAmount,
     currency: normalized.currency,
     rateToMad: normalized.rateToMad,
-    rateSource: 'payout',
+    rateDate: normalized.rateDate,
+    rateSource: normalized.rateSource,
     reference: normalized.reference,
     note: normalized.note
   });

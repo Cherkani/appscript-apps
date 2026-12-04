@@ -1,7 +1,12 @@
 var STOREPILOT_SPREADSHEET_ID = '1C9HnQ8bJ4PwuFC6M2fPsh8Z1qVDJn-g-UYjUjt6MCXY';
+var STOREPILOT_SPREADSHEET_ = null;
 
 function storePilotSpreadsheet_() {
-  return SpreadsheetApp.openById(STOREPILOT_SPREADSHEET_ID);
+  // Reuse the spreadsheet handle for the duration of an Apps Script
+  // invocation. The dashboard reads several tabs, and reopening the same
+  // spreadsheet for every getter adds avoidable network latency.
+  if (!STOREPILOT_SPREADSHEET_) STOREPILOT_SPREADSHEET_ = SpreadsheetApp.openById(STOREPILOT_SPREADSHEET_ID);
+  return STOREPILOT_SPREADSHEET_;
 }
 
 function storePilotDashboardCacheKey_(filters) {

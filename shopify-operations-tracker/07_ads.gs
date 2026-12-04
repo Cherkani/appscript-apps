@@ -34,7 +34,8 @@ function saveStorePilotAdSpend(adSpend) {
     amount: normalized.amount,
     currency: normalized.currency,
     rateToMad: normalized.rateToMad,
-    rateSource: 'ad_spend',
+    rateDate: normalized.rateDate,
+    rateSource: normalized.rateSource,
     reference: normalized.adSpendId,
     note: normalized.note
   });

@@ -73,7 +73,18 @@ function storePilotHeaders_(sheet) {
 }
 
 function storePilotObjectsFromSheet_(sheet) {
-  var values = sheet.getDataRange().getValues();
+  var values;
+  var lastError;
+  for (var attempt = 0; attempt < 2; attempt++) {
+    try {
+      values = sheet.getDataRange().getValues();
+      break;
+    } catch (error) {
+      lastError = error;
+      if (attempt === 0 && typeof Utilities !== 'undefined' && Utilities.sleep) Utilities.sleep(250);
+    }
+  }
+  if (!values) throw lastError || new Error('Could not read sheet data.');
   if (values.length < 2) return [];
   var headers = values[0].map(String);
   return values.slice(1)

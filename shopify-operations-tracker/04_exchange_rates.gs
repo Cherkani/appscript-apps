@@ -3,12 +3,23 @@ var STOREPILOT_FX_API = 'https://api.frankfurter.dev/v2/rate/';
 function storePilotLiveRateFor_(currency) {
   storePilotAssertCurrency_(currency);
   var retrievedAt = new Date();
-  var response = UrlFetchApp.fetch(STOREPILOT_FX_API + currency.toLowerCase() + '/mad', { muteHttpExceptions: true });
+  var response;
+  try {
+    response = UrlFetchApp.fetch(STOREPILOT_FX_API + currency.toLowerCase() + '/mad', { muteHttpExceptions: true });
+  } catch (error) {
+    response = null;
+  }
+  if (!response) throw new Error('Live exchange rate unavailable for ' + currency + '. Try again or enter a manual rate.');
   var code = response.getResponseCode();
   if (code < 200 || code >= 300) {
     throw new Error('Live exchange rate unavailable for ' + currency + '. Try again or enter a manual rate.');
   }
-  var payload = JSON.parse(response.getContentText());
+  var payload;
+  try {
+    payload = JSON.parse(response.getContentText());
+  } catch (error) {
+    throw new Error('Live exchange rate unavailable for ' + currency + '. Try again or enter a manual rate.');
+  }
   var rateToMad = Number(payload.rate);
   if (!isFinite(rateToMad) || rateToMad <= 0) {
     throw new Error('Live exchange rate unavailable for ' + currency + '. Try again or enter a manual rate.');
@@ -33,7 +44,18 @@ function storePilotRateForSave_(currency, manualRate) {
       source: 'manual'
     };
   }
-  return storePilotLiveRateFor_(currency);
+  try {
+    return storePilotLiveRateFor_(currency);
+  } catch (error) {
+    var cached = typeof storePilotLatestRateFor_ === 'function' ? storePilotLatestRateFor_(currency) : null;
+    if (!cached || !cached.rateToMad) throw error;
+    return {
+      currency: currency,
+      rateToMad: Number(cached.rateToMad),
+      rateDate: cached.rateDate,
+      source: 'cached after live failure'
+    };
+  }
 }
 
 function fetchStorePilotExchangeRates() {

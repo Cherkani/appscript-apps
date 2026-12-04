@@ -58,9 +58,10 @@ For normal setup, open **Setup & data** from the sidebar, then choose **Run firs
 If you prefer to initialize from the Apps Script editor, choose the function in the toolbar dropdown and click **Run**:
 
 1. `createStorePilotSheets()` — creates or repairs the tracker tabs and headers.
-2. `fetchStorePilotExchangeRates()` — fetches the current CAD/AUD/GBP reference rates into the spreadsheet.
-3. Optional: `createStorePilotFxTrigger()` — schedules daily rate refreshes.
-4. Optional: `createStorePilotReminderTrigger()` — schedules upcoming-bill reminders.
+2. `migrateStorePilotSchema()` — adds new columns to an existing tracker without shifting or deleting rows.
+3. `fetchStorePilotExchangeRates()` — fetches the current CAD/AUD/GBP reference rates into the spreadsheet.
+4. Optional: `createStorePilotFxTrigger()` — schedules daily rate refreshes.
+5. Optional: `createStorePilotReminderTrigger()` — schedules upcoming-bill reminders.
 
 Google will request the Apps Script permissions the first time you run functions. Review and authorize them in Google's prompt. On the **Setup & data** page, **Load demo data** appends five sample stores and related finance records so the dashboard charts can be previewed, even when the tracker already has user records. Existing rows are preserved. Running the seed again reports that demo data is already present instead of creating another copy. **Erase demo data** removes only seed-tagged rows and removes a demo store only when no remaining records use it.
 

@@ -151,6 +151,22 @@
 
       const rows = data.transactions || [];
       const storeNames = Object.fromEntries(stores.map(store => [store.storeId, store.storeName]));
+      const uniqueValues = values => [...new Set(values.map(value => String(value || '').trim()).filter(Boolean))].sort();
+      const setDatalist = (id, inputName, values) => {
+        let list = document.getElementById(id);
+        if (!list) {
+          list = document.createElement('datalist');
+          list.id = id;
+          document.body.appendChild(list);
+        }
+        if (list) list.innerHTML = uniqueValues(values).map(value => `<option value="${escapeHtml(value)}"></option>`).join('');
+        document.querySelectorAll(`input[name="${inputName}"]`).forEach(input => input.setAttribute('list', id));
+      };
+      setDatalist('supplier-options', 'supplier', (data.products || []).map(item => item.supplier));
+      setDatalist('provider-options', 'provider', (data.subscriptions || []).map(item => item.provider));
+      setDatalist('campaign-options', 'campaignName', (data.adSpend || []).map(item => item.campaignName));
+      setDatalist('ad-account-options', 'adAccount', (data.adSpend || []).map(item => item.adAccount));
+      setDatalist('reference-options', 'reference', rows.concat(data.payouts || []).map(item => item.reference));
       const activeStore = document.getElementById('store-select').value;
       const activeMonth = document.getElementById('month-select').value;
       const monthKey = value => {
@@ -284,7 +300,7 @@
         buttons.innerHTML = `<button type="button" class="page-btn" data-page="${page - 1}" aria-label="Previous page"${page <= 1 ? ' disabled' : ''}><i class="fas fa-chevron-left" aria-hidden="true"></i></button>${pageButtons}<button type="button" class="page-btn" data-page="${page + 1}" aria-label="Next page"${page >= totalPages ? ' disabled' : ''}><i class="fas fa-chevron-right" aria-hidden="true"></i></button>`;
       });
     }
-    function load(completionMessage) {
+    function load(completionMessage, retryAttempt = 0) {
       const requestId = ++dashboardLoadSequence;
       clearTimeout(dashboardLoadTimer);
       setStatus('Loading dashboard…');
@@ -303,6 +319,11 @@
       }).withFailureHandler(function(error) {
         if (requestId !== dashboardLoadSequence) return;
         clearTimeout(dashboardLoadTimer);
+        if (retryAttempt < 1) {
+          setStatus('Dashboard is busy. Retrying…');
+          setTimeout(() => load(completionMessage, retryAttempt + 1), 700);
+          return;
+        }
         setStatus(`Unable to load dashboard: ${error.message || error}`);
       }).getStorePilotDashboardData(filters);
     }

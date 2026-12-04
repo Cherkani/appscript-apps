@@ -39,7 +39,8 @@ function saveStorePilotProductPurchase(product) {
     amount: normalized.totalPrice,
     currency: normalized.currency,
     rateToMad: normalized.rateToMad,
-    rateSource: 'product_purchase',
+    rateDate: normalized.rateDate,
+    rateSource: normalized.rateSource,
     reference: normalized.itemId,
     note: normalized.productName + (normalized.variant ? ' · ' + normalized.variant : '')
   });
