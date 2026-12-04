@@ -13,6 +13,7 @@ function loadDemoTools(rows) {
     deleteRow: rowNumber => rows[name].splice(rowNumber - 2, 1),
   }]));
   context.storePilotSheet_ = name => sheets[name];
+  context.storePilotInvalidateDashboardCache_ = () => {};
   context.storePilotObjectsFromSheet_ = sheet => rows[sheet.name].map(row => ({ ...row }));
   context.getStorePilotSetupStatus = () => ({ ready: true });
   context.getStorePilotStores = () => rows['1_stores'].map(row => ({ ...row }));

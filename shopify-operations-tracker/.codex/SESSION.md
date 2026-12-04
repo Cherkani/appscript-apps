@@ -44,6 +44,13 @@ Implement the StorePilot Ledger Google Apps Script + Google Sheets application d
   demo loading.
 - Added a dashboard `Load demo data` button that invokes the protected demo
   loader and refreshes the KPIs/charts.
+- Changed all money-entry save paths to fetch a live Frankfurter currency rate
+  at save time when no manual rate is supplied. Each saved record keeps its
+  original amount, `rateToMad`, and calculated `madAmount`; live-rate failures
+  stop the save with a retry/manual-rate message.
+- Corrected the UI so cached dashboard rates are no longer prefilled into save
+  forms; blank rate fields now trigger the live save-time fetch, while a typed
+  rate remains an explicit manual override.
 - Fixed nested Apps Script HTML includes so ledger, operations, products, and
   obligations render as sections instead of literal `<?!= include(...) ?>`
   text.
@@ -80,13 +87,15 @@ Run `clasp login` with the Google account that owns the script, then `./upload-t
 - Dashboard data response now includes the existing payout/ad/product/subscription getters; each list is rendered using escaped values.
 - Added dialog open/close, Escape handling, keyboard focus containment, inline empty states, and closing dialogs after successful saves.
 - Local verification: `npm test` passed (8 tests); Apps Script and inline browser JavaScript syntax checks passed.
-- Remaining: browser QA against the deployed Apps Script UI, check modal behavior visually, and push updated files after review. Do not mark goal complete before runtime/browser verification.
+- Remaining: browser QA against the deployed Apps Script UI, check modal behavior visually, and run a user-approved non-production save test if live FX behavior must be exercised end to end. Do not create a test record without explicit approval.
 - Added debt register payment actions that open a preselected payment dialog and call the existing `saveStorePilotDebtPayment()` backend. The payment form refreshes the debt balance and transaction ledger after success.
 - Refined modal date defaults to local browser date and added browser-history navigation between sidebar views.
 - Follow-up verification: `npm test` (8/8 passed), `.gs` syntax, inline client JavaScript syntax, sidebar target and modal target checks, and `git diff --check` passed.
 - Added the management-style persistent top bar, Font Awesome sidebar icons, and shared store/month filters that filter each list view. Month handling now normalizes spreadsheet date values on the server and browser.
 - Add actions that need a store are disabled with an explanation until a store exists; subscriptions and global debts remain available without a store.
 - Latest local checks: `npm test` (8/8), `.gs` and inline client JS syntax, sidebar/dialog wiring, and whitespace checks all passed.
+- Latest verification: `npm test` passed (15/15), Apps Script syntax checks passed, `git diff --check` passed, and `clasp push --force` synchronized 24 files at 12:16:48 AM.
+- Follow-up verification: `npm test` passed (16/16), live-versus-manual FX helper coverage passed, and `clasp push --force` synchronized 24 files at 12:18:49 AM.
 - Applied the persistent store/month filter state to payout, ad, product, subscription, debt, upcoming-obligation, and debt-summary views; overview chart colors now follow the management app's blue palette.
 - Offline browser QA using synthetic Sheets responses verified all seven table search/pagination controls, page two navigation, one-result and no-result search states, add-store dialog and mock save, transient completion notice, and no browser console errors.
 - Responsive visual check at 390px found and fixed page-level horizontal overflow by allowing the mobile grid/navigation to shrink and wrap; the wide table now scrolls only inside its own panel.

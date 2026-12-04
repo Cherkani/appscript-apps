@@ -1,7 +1,43 @@
 var STOREPILOT_FX_API = 'https://api.frankfurter.dev/v2/rate/';
 
+function storePilotLiveRateFor_(currency) {
+  storePilotAssertCurrency_(currency);
+  var retrievedAt = new Date();
+  var response = UrlFetchApp.fetch(STOREPILOT_FX_API + currency.toLowerCase() + '/mad', { muteHttpExceptions: true });
+  var code = response.getResponseCode();
+  if (code < 200 || code >= 300) {
+    throw new Error('Live exchange rate unavailable for ' + currency + '. Try again or enter a manual rate.');
+  }
+  var payload = JSON.parse(response.getContentText());
+  var rateToMad = Number(payload.rate);
+  if (!isFinite(rateToMad) || rateToMad <= 0) {
+    throw new Error('Live exchange rate unavailable for ' + currency + '. Try again or enter a manual rate.');
+  }
+  return {
+    currency: currency,
+    quoteCurrency: 'MAD',
+    rateToMad: rateToMad,
+    rateDate: Utilities.formatDate(retrievedAt, Session.getScriptTimeZone(), 'yyyy-MM-dd'),
+    source: 'Frankfurter live at save',
+    retrievedAt: retrievedAt
+  };
+}
+
+function storePilotRateForSave_(currency, manualRate) {
+  if (manualRate !== undefined && manualRate !== null && manualRate !== '') {
+    storePilotAssertPositiveNumber_(manualRate, 'Exchange rate');
+    return {
+      currency: currency,
+      rateToMad: Number(manualRate),
+      rateDate: Utilities.formatDate(new Date(), Session.getScriptTimeZone(), 'yyyy-MM-dd'),
+      source: 'manual'
+    };
+  }
+  return storePilotLiveRateFor_(currency);
+}
+
 function fetchStorePilotExchangeRates() {
-  var ss = SpreadsheetApp.getActiveSpreadsheet();
+  var ss = storePilotSpreadsheet_();
   var sheet = ss.getSheetByName('4_exchange_rates');
   if (!sheet) throw new Error('Run setupStorePilot() before fetching rates.');
 
@@ -19,6 +55,7 @@ function fetchStorePilotExchangeRates() {
   });
 
   sheet.getRange(sheet.getLastRow() + 1, 1, rows.length, rows[0].length).setValues(rows);
+  storePilotInvalidateDashboardCache_();
   return rows.map(function(row) { return { currency: row[2], rateToMad: row[4], rateDate: row[1], source: row[5] }; });
 }
 
@@ -30,14 +67,26 @@ function createStorePilotFxTrigger() {
 }
 
 function getLatestStorePilotRates() {
-  var sheet = SpreadsheetApp.getActiveSpreadsheet().getSheetByName('4_exchange_rates');
+  var sheet = storePilotSpreadsheet_().getSheetByName('4_exchange_rates');
   if (!sheet || sheet.getLastRow() < 2) return [];
   var values = sheet.getDataRange().getValues().slice(1).filter(function(row) { return row[7] !== 'error'; });
   var latest = {};
   values.forEach(function(row) {
     var key = row[2] + ':' + row[3];
     if (!latest[key] || new Date(row[6]) > new Date(latest[key].retrievedAt)) {
-      latest[key] = { rateId: row[0], currency: row[2], quoteCurrency: row[3], rateToMad: Number(row[4]), rateDate: row[1], source: row[5], retrievedAt: row[6] };
+      latest[key] = {
+        rateId: row[0],
+        currency: row[2],
+        quoteCurrency: row[3],
+        rateToMad: Number(row[4]),
+        rateDate: row[1] instanceof Date && !isNaN(row[1].getTime())
+          ? Utilities.formatDate(row[1], Session.getScriptTimeZone(), 'yyyy-MM-dd')
+          : String(row[1] || '').slice(0, 10),
+        source: row[5],
+        retrievedAt: row[6] instanceof Date && !isNaN(row[6].getTime())
+          ? Utilities.formatDate(row[6], Session.getScriptTimeZone(), "yyyy-MM-dd'T'HH:mm:ss")
+          : String(row[6] || '')
+      };
     }
   });
   return Object.keys(latest).map(function(key) { return latest[key]; });

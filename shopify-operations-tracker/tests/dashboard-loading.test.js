@@ -118,6 +118,8 @@ test('setup reuses existing tabs and preserves their records on repeat runs', ()
     PropertiesService: { getScriptProperties: () => ({ setProperty: (_key, value) => { setupVersion = value; } }) },
     Math,
   });
+  context.storePilotSpreadsheet_ = () => spreadsheet;
+  context.storePilotInvalidateDashboardCache_ = () => {};
 
   const firstRun = context.setupStorePilot();
   const countAfterFirstRun = insertions;

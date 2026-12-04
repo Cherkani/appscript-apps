@@ -18,9 +18,8 @@ function saveStorePilotSubscription(subscription) {
   if (!subscription.storeId && subscription.scope !== 'global') throw new Error('Store is required for store subscriptions.');
   var amount = Number(subscription.amount);
   if (!isFinite(amount) || amount <= 0) throw new Error('Subscription amount must be positive.');
-  var rate = subscription.rateToMad || (storePilotLatestRateFor_(subscription.currency) || {}).rateToMad;
-  if (!rate) throw new Error('No exchange rate found for this subscription currency.');
-  var conversion = storePilotConvertToMad_(amount, subscription.currency, rate);
+  var rate = storePilotRateForSave_(subscription.currency, subscription.rateToMad);
+  var conversion = storePilotConvertToMad_(amount, subscription.currency, rate.rateToMad);
   var normalized = {
     subscriptionId: subscription.subscriptionId || 'sub-' + Utilities.getUuid().slice(0, 8),
     storeId: subscription.storeId || '',
@@ -28,14 +27,16 @@ function saveStorePilotSubscription(subscription) {
     provider: subscription.provider || '',
     scope: subscription.scope || 'store',
     amount: amount,
-    currency: subscription.currency,
+    currency: conversion.currency,
     rateToMad: conversion.rateToMad,
     madAmount: conversion.madAmount,
     frequency: subscription.frequency || 'monthly',
     nextBillingDate: subscription.nextBillingDate,
     reminderLeadDays: Number(subscription.reminderLeadDays || 3),
     status: 'active',
-    note: subscription.note || ''
+    note: subscription.note || '',
+    rateDate: rate.rateDate,
+    rateSource: rate.source
   };
   storePilotAppendObject_('8_subscriptions', normalized);
   return normalized;

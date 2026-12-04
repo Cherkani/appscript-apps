@@ -11,6 +11,40 @@ function loadAppsScriptFinanceCore() {
   return context;
 }
 
+function loadAppsScriptExchangeRates() {
+  const source = fs.readFileSync(path.join(__dirname, '..', '04_exchange_rates.gs'), 'utf8');
+  let fetchUrl = null;
+  const context = {
+    Number,
+    Error,
+    isFinite,
+    Math,
+    Date,
+    STOREPILOT_SUPPORTED_CURRENCIES: ['CAD', 'AUD', 'GBP'],
+    storePilotAssertCurrency_: currency => {
+      if (!['CAD', 'AUD', 'GBP'].includes(currency)) throw new Error(`Unsupported currency: ${currency}`);
+    },
+    storePilotAssertPositiveNumber_: (value, label) => {
+      if (!isFinite(Number(value)) || Number(value) <= 0) throw new Error(`${label} must be positive`);
+    },
+    UrlFetchApp: {
+      fetch: url => {
+        fetchUrl = url;
+        return {
+          getResponseCode: () => 200,
+          getContentText: () => JSON.stringify({ rate: 7.1234 }),
+        };
+      },
+    },
+    Utilities: {
+      formatDate: () => '2026-12-04',
+    },
+    Session: { getScriptTimeZone: () => 'Africa/Casablanca' },
+  };
+  vm.runInNewContext(source, context);
+  return { context, getFetchUrl: () => fetchUrl };
+}
+
 test('Apps Script finance core converts and records MAD balances', () => {
   const core = loadAppsScriptFinanceCore();
   assert.deepEqual(JSON.parse(JSON.stringify(core.storePilotConvertToMad_(100, 'CAD', 6.85))), {
@@ -31,4 +65,16 @@ test('Apps Script finance core converts and records MAD balances', () => {
     availableCash: 13500,
     estimatedProfit: 3500,
   });
+});
+
+test('save-time rate helper fetches live FX unless a manual override is supplied', () => {
+  const rates = loadAppsScriptExchangeRates();
+  const live = rates.context.storePilotRateForSave_('CAD');
+  assert.equal(rates.getFetchUrl(), 'https://api.frankfurter.dev/v2/rate/cad/mad');
+  assert.equal(live.rateToMad, 7.1234);
+  assert.equal(live.source, 'Frankfurter live at save');
+
+  const manual = rates.context.storePilotRateForSave_('CAD', 6.85);
+  assert.equal(manual.rateToMad, 6.85);
+  assert.equal(manual.source, 'manual');
 });

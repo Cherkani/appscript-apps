@@ -6,9 +6,8 @@ function saveStorePilotDebt(debt) {
   if (!debt || !debt.personEntity) throw new Error('Person or entity is required.');
   var amount = Number(debt.originalAmount);
   if (!isFinite(amount) || amount <= 0) throw new Error('Debt amount must be positive.');
-  var rate = debt.rateToMad || (storePilotLatestRateFor_(debt.currency) || {}).rateToMad;
-  if (!rate) throw new Error('No exchange rate found for this debt currency.');
-  var conversion = storePilotConvertToMad_(amount, debt.currency, rate);
+  var rate = storePilotRateForSave_(debt.currency, debt.rateToMad);
+  var conversion = storePilotConvertToMad_(amount, debt.currency, rate.rateToMad);
   var normalized = {
     debtId: debt.debtId || 'debt-' + Utilities.getUuid().slice(0, 8),
     debtType: debt.debtType || 'global',
@@ -16,7 +15,7 @@ function saveStorePilotDebt(debt) {
     personEntity: String(debt.personEntity).trim(),
     direction: debt.direction || 'i_owe',
     originalAmount: amount,
-    currency: debt.currency,
+    currency: conversion.currency,
     rateToMad: conversion.rateToMad,
     madAmount: conversion.madAmount,
     startDate: debt.startDate || Utilities.formatDate(new Date(), Session.getScriptTimeZone(), 'yyyy-MM-dd'),
@@ -24,7 +23,9 @@ function saveStorePilotDebt(debt) {
     paidMadAmount: 0,
     remainingMadAmount: conversion.madAmount,
     status: 'open',
-    note: debt.note || ''
+    note: debt.note || '',
+    rateDate: rate.rateDate,
+    rateSource: rate.source
   };
   storePilotAppendObject_('9_debts', normalized);
   return normalized;
@@ -35,9 +36,9 @@ function saveStorePilotDebtPayment(payment) {
   var debt = getStorePilotDebts().filter(function(item) { return item.debtId === payment.debtId; })[0];
   if (!debt) throw new Error('Debt not found.');
   var amount = Number(payment.amount);
-  var rate = payment.rateToMad || (storePilotLatestRateFor_(payment.currency) || {}).rateToMad;
-  if (!isFinite(amount) || amount <= 0 || !rate) throw new Error('Valid payment amount and exchange rate are required.');
-  var conversion = storePilotConvertToMad_(amount, payment.currency, rate);
+  if (!isFinite(amount) || amount <= 0) throw new Error('Valid payment amount is required.');
+  var rate = storePilotRateForSave_(payment.currency, payment.rateToMad);
+  var conversion = storePilotConvertToMad_(amount, payment.currency, rate.rateToMad);
   var paymentId = payment.paymentId || 'debt-payment-' + Utilities.getUuid().slice(0, 8);
   if (storePilotIdExists_('10_debt_payments', 'paymentId', paymentId) || storePilotIdExists_('3_transactions', 'transactionId', paymentId)) {
     throw new Error('A debt payment with this ID already exists.');
@@ -87,6 +88,7 @@ function storePilotUpdateById_(sheetName, idHeader, idValue, updates) {
         var column = headers.indexOf(key);
         if (column > -1) sheet.getRange(rowIndex + 2, column + 1).setValue(updates[key]);
       });
+      storePilotInvalidateDashboardCache_();
       return true;
     }
   }

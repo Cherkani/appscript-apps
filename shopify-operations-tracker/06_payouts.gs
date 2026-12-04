@@ -12,9 +12,8 @@ function saveStorePilotPayout(payout) {
 
   var net = gross - fees + adjustments;
   if (net <= 0) throw new Error('Net payout must be positive.');
-  var rate = payout.rateToMad || (storePilotLatestRateFor_(payout.currency) || {}).rateToMad;
-  if (!rate) throw new Error('No exchange rate found for this payout currency.');
-  var conversion = storePilotConvertToMad_(net, payout.currency, rate);
+  var rate = storePilotRateForSave_(payout.currency, payout.rateToMad);
+  var conversion = storePilotConvertToMad_(net, payout.currency, rate.rateToMad);
   var payoutId = payout.payoutId || 'payout-' + Utilities.getUuid().slice(0, 8);
   if (payout.reference && storePilotReferenceExists_(payout.reference)) throw new Error('This payout reference already exists.');
 
@@ -26,12 +25,14 @@ function saveStorePilotPayout(payout) {
     fees: fees,
     adjustments: adjustments,
     netAmount: net,
-    currency: payout.currency,
+    currency: conversion.currency,
     rateToMad: conversion.rateToMad,
     madAmount: conversion.madAmount,
     status: payout.status || 'received',
     reference: payout.reference || '',
-    note: payout.note || ''
+    note: payout.note || '',
+    rateDate: rate.rateDate,
+    rateSource: rate.source
   };
   storePilotAppendObject_('6_payouts', normalized);
   saveStorePilotTransaction({

@@ -226,6 +226,7 @@ function eraseStorePilotDemoData() {
   });
 
   var deletedRows = Object.keys(removedBySheet).reduce(function(total, name) { return total + removedBySheet[name]; }, 0);
+  storePilotInvalidateDashboardCache_();
   return {
     deletedRows: deletedRows,
     removedBySheet: removedBySheet,

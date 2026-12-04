@@ -15,7 +15,7 @@ var STOREPILOT_SHEETS = [
 ];
 
 function setupStorePilot() {
-  var ss = SpreadsheetApp.getActiveSpreadsheet();
+  var ss = storePilotSpreadsheet_();
   STOREPILOT_SHEETS.forEach(function(definition) {
     var sheet = ss.getSheetByName(definition.name) || ss.insertSheet(definition.name);
     sheet.getRange(1, 1, 1, definition.headers.length).setValues([definition.headers]);
@@ -29,6 +29,7 @@ function setupStorePilot() {
 
   var settings = PropertiesService.getScriptProperties();
   settings.setProperty('STOREPILOT_SETUP_VERSION', '1');
+  storePilotInvalidateDashboardCache_();
   return { ok: true, sheets: STOREPILOT_SHEETS.map(function(item) { return item.name; }) };
 }
 
@@ -43,7 +44,7 @@ function createStorePilotSheets() {
 }
 
 function getStorePilotSetupStatus() {
-  var ss = SpreadsheetApp.getActiveSpreadsheet();
+  var ss = storePilotSpreadsheet_();
   var availableNames = {};
   ss.getSheets().forEach(function(sheet) { availableNames[sheet.getName()] = true; });
   var existing = STOREPILOT_SHEETS.filter(function(definition) {

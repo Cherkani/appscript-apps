@@ -522,14 +522,16 @@
       }).saveStorePilotTransaction(transaction);
     });
 
-    document.querySelector('#transaction-form select[name="currency"]').addEventListener('change', function(event) {
-      const rate = latestRates.find(item => item.currency === event.target.value);
-      document.querySelector('#transaction-form input[name="rateToMad"]').value = rate ? rate.rateToMad : '';
+    document.querySelector('#transaction-form select[name="currency"]').addEventListener('change', function() {
+      document.querySelector('#transaction-form input[name="rateToMad"]').value = '';
     });
 
-    function setOperationRate(form, currency) {
-      const rate = latestRates.find(item => item.currency === currency);
-      form.querySelector('input[name="rateToMad"]').value = rate ? rate.rateToMad : '';
+    function setOperationRate(form) {
+      const input = form.querySelector('input[name="rateToMad"]');
+      if (input) {
+        input.value = '';
+        input.placeholder = 'Live rate fetched when saved';
+      }
     }
 
     document.querySelectorAll('#payout-form, #ads-form').forEach(form => {

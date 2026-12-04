@@ -6,10 +6,8 @@ function saveStorePilotTransaction(transaction) {
   if (!transaction || !transaction.storeId) throw new Error('Store is required.');
   if (!transaction.type) throw new Error('Transaction type is required.');
 
-  var automaticRate = storePilotLatestRateFor_(transaction.currency);
-  var rateToMad = transaction.rateToMad || (automaticRate && automaticRate.rateToMad);
-  if (!rateToMad) throw new Error('No exchange rate found. Fetch daily rates or enter a manual rate.');
-  var conversion = storePilotConvertToMad_(transaction.amount, transaction.currency, rateToMad);
+  var automaticRate = storePilotRateForSave_(transaction.currency, transaction.rateToMad);
+  var conversion = storePilotConvertToMad_(transaction.amount, transaction.currency, automaticRate.rateToMad);
   var direction = transaction.direction || (STOREPILOT_INFLOW_TYPES.indexOf(transaction.type) > -1 ? 'inflow' : 'outflow');
   if (['inflow', 'outflow'].indexOf(direction) === -1) throw new Error('Invalid transaction direction.');
   var actualMadAmount = transaction.actualMadAmount === '' || transaction.actualMadAmount === null || transaction.actualMadAmount === undefined
@@ -31,8 +29,8 @@ function saveStorePilotTransaction(transaction) {
     actualMadAmount: storePilotRoundMoney_(actualMadAmount),
     fxAdjustmentMad: storePilotRoundMoney_(actualMadAmount - conversion.madAmount),
     madAmount: storePilotRoundMoney_(actualMadAmount),
-    rateDate: transaction.rateDate || (automaticRate && automaticRate.rateDate) || Utilities.formatDate(new Date(), Session.getScriptTimeZone(), 'yyyy-MM-dd'),
-    rateSource: transaction.rateSource || (automaticRate && automaticRate.source) || 'manual',
+    rateDate: transaction.rateDate || automaticRate.rateDate,
+    rateSource: transaction.rateSource || automaticRate.source,
     reference: transaction.reference || '',
     note: transaction.note || ''
   };
@@ -65,7 +63,7 @@ function storePilotLatestRateFor_(currency) {
 }
 
 function storePilotSheet_(name) {
-  var sheet = SpreadsheetApp.getActiveSpreadsheet().getSheetByName(name);
+  var sheet = storePilotSpreadsheet_().getSheetByName(name);
   if (!sheet) throw new Error('Missing sheet ' + name + '. Run setupStorePilot() first.');
   return sheet;
 }
@@ -82,7 +80,12 @@ function storePilotObjectsFromSheet_(sheet) {
     .filter(function(row) { return row.some(function(value) { return value !== ''; }); })
     .map(function(row) {
       var object = {};
-      headers.forEach(function(header, index) { object[header] = row[index]; });
+      headers.forEach(function(header, index) {
+        var value = row[index];
+        object[header] = value instanceof Date && !isNaN(value.getTime())
+          ? Utilities.formatDate(value, Session.getScriptTimeZone(), "yyyy-MM-dd'T'HH:mm:ss")
+          : value;
+      });
       return object;
     });
 }
@@ -92,6 +95,7 @@ function storePilotAppendObject_(sheetName, object) {
   var headers = storePilotHeaders_(sheet);
   var row = headers.map(function(header) { return object[header] === undefined ? '' : object[header]; });
   sheet.appendRow(row);
+  storePilotInvalidateDashboardCache_();
 }
 
 function storePilotIdExists_(sheetName, idHeader, idValue) {

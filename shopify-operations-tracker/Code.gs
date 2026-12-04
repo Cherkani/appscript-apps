@@ -1,3 +1,41 @@
+var STOREPILOT_SPREADSHEET_ID = '1C9HnQ8bJ4PwuFC6M2fPsh8Z1qVDJn-g-UYjUjt6MCXY';
+
+function storePilotSpreadsheet_() {
+  return SpreadsheetApp.openById(STOREPILOT_SPREADSHEET_ID);
+}
+
+function storePilotDashboardCacheKey_(filters) {
+  var version = '1';
+  if (typeof PropertiesService !== 'undefined') {
+    var properties = PropertiesService.getScriptProperties();
+    if (properties && typeof properties.getProperty === 'function') {
+      version = properties.getProperty('STOREPILOT_CACHE_VERSION') || version;
+    }
+  }
+  filters = filters || {};
+  return 'storepilot-dashboard:' + version + ':' + (filters.storeId || '') + ':' + (filters.month || '');
+}
+
+function storePilotInvalidateDashboardCache_() {
+  if (typeof PropertiesService === 'undefined') return;
+  var properties = PropertiesService.getScriptProperties();
+  if (!properties || typeof properties.getProperty !== 'function' || typeof properties.setProperty !== 'function') return;
+  var current = Number(properties.getProperty('STOREPILOT_CACHE_VERSION') || 1);
+  properties.setProperty('STOREPILOT_CACHE_VERSION', String(current + 1));
+}
+
+function storePilotReadDashboardCache_(key) {
+  if (typeof CacheService === 'undefined') return null;
+  var cached = CacheService.getScriptCache().get(key);
+  return cached ? JSON.parse(cached) : null;
+}
+
+function storePilotWriteDashboardCache_(key, data) {
+  if (typeof CacheService === 'undefined') return;
+  var serialized = JSON.stringify(data);
+  if (serialized.length <= 90000) CacheService.getScriptCache().put(key, serialized, 30);
+}
+
 function doGet() {
   return HtmlService.createTemplateFromFile('index')
     .evaluate()
@@ -12,9 +50,14 @@ function include(filename) {
 }
 
 function getStorePilotDashboardData(filters) {
+  filters = filters || {};
+  var cacheKey = storePilotDashboardCacheKey_(filters);
+  var cached = storePilotReadDashboardCache_(cacheKey);
+  if (cached) return cached;
+
   var setup = getStorePilotSetupStatus();
   if (!setup.ready) {
-    return {
+    var emptyResult = {
       setup: setup,
       demoData: { hasDemoData: false, taggedRows: 0 },
       stores: [],
@@ -25,6 +68,8 @@ function getStorePilotDashboardData(filters) {
       upcomingBills: [],
       debts: []
     };
+    storePilotWriteDashboardCache_(cacheKey, emptyResult);
+    return emptyResult;
   }
   var allTransactions = getStorePilotTransactions();
   var stores = getStorePilotStores();
@@ -35,10 +80,9 @@ function getStorePilotDashboardData(filters) {
   var rates = getLatestStorePilotRates();
   var debts = getStorePilotDebts();
   var transactions = allTransactions.slice();
-  filters = filters || {};
   if (filters.storeId) transactions = transactions.filter(function(row) { return row.storeId === filters.storeId; });
   if (filters.month) transactions = transactions.filter(function(row) { return storePilotDateKey_(row.date).slice(0, 7) === filters.month; });
-  return {
+  var result = {
     setup: setup,
     demoData: getStorePilotDemoDataStatus(stores, allTransactions, [
       rates,
@@ -61,4 +105,6 @@ function getStorePilotDashboardData(filters) {
     upcomingBills: getStorePilotUpcomingBills(subscriptions),
     debts: debts
   };
+  storePilotWriteDashboardCache_(cacheKey, result);
+  return result;
 }

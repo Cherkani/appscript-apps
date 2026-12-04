@@ -8,9 +8,8 @@ function saveStorePilotProductPurchase(product) {
   var unitPrice = Number(product.unitPrice);
   if (!isFinite(quantity) || quantity <= 0 || !isFinite(unitPrice) || unitPrice <= 0) throw new Error('Quantity and unit price must be positive.');
   var total = quantity * unitPrice;
-  var rate = product.rateToMad || (storePilotLatestRateFor_(product.currency) || {}).rateToMad;
-  if (!rate) throw new Error('No exchange rate found for this product currency.');
-  var conversion = storePilotConvertToMad_(total, product.currency, rate);
+  var rate = storePilotRateForSave_(product.currency, product.rateToMad);
+  var conversion = storePilotConvertToMad_(total, product.currency, rate.rateToMad);
   var itemId = product.itemId || 'item-' + Utilities.getUuid().slice(0, 8);
   var normalized = {
     itemId: itemId,
@@ -23,10 +22,12 @@ function saveStorePilotProductPurchase(product) {
     quantity: quantity,
     unitPrice: unitPrice,
     totalPrice: total,
-    currency: product.currency,
+    currency: conversion.currency,
     rateToMad: conversion.rateToMad,
     madAmount: conversion.madAmount,
-    note: product.note || ''
+    note: product.note || '',
+    rateDate: rate.rateDate,
+    rateSource: rate.source
   };
   storePilotAppendObject_('5_products', normalized);
   saveStorePilotTransaction({
