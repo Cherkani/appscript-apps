@@ -16,14 +16,17 @@ function getStorePilotProductCatalog() {
 
 function saveStorePilotCatalogProduct(product) {
   if (!product || !product.storeId || !String(product.productName || '').trim()) throw new Error('Store and product name are required.');
-  var price = Number(product.salePriceUsd);
-  if (!isFinite(price) || price <= 0) throw new Error('Sale price must be positive USD.');
+  var currencies = getStorePilotPayoutAccounts().filter(function(a) { return a.storeId === product.storeId && a.active; }).map(function(a) { return a.country === 'UK' ? 'GBP' : a.country === 'Canada' ? 'CAD' : 'AUD'; });
+  currencies = currencies.filter(function(c, i) { return currencies.indexOf(c) === i; });
+  if (currencies.length !== 1) throw new Error('Link payout accounts with one country currency to this store before adding products.');
+  var price = Number(product.salePrice);
+  if (!isFinite(price) || price <= 0) throw new Error('Price must be positive.');
   var normalized = {
     productId: 'catalog-' + Utilities.getUuid().slice(0, 10),
     storeId: product.storeId,
     productName: String(product.productName).trim(),
-    sku: String(product.sku || '').trim(),
-    salePriceUsd: price,
+    salePrice: price,
+    currency: currencies[0],
     active: true,
     createdAt: new Date()
   };
@@ -58,6 +61,29 @@ function storePilotAddBusinessDays_(dateText, days) {
 
 function saveStorePilotSale(sale) {
   if (!sale || !sale.storeId || !sale.accountId) throw new Error('Store and payout account are required.');
+  var lines = [];
+  if (sale.orderMode && ['products', 'amount'].indexOf(sale.orderMode) === -1) throw new Error('Choose Products or Amount.');
+  if (sale.orderMode === 'products') {
+    var catalog = getStorePilotProductCatalog();
+    var seen = {};
+    (sale.items || []).forEach(function(line) {
+      var product = catalog.filter(function(p) { return p.productId === line.productId && p.storeId === sale.storeId; })[0];
+      var qty = Number(line.quantity);
+      if (!product || seen[line.productId] || !Number.isInteger(qty) || qty <= 0) throw new Error('Choose valid products and whole quantities from this store.');
+      seen[line.productId] = true;
+      lines.push({productId:product.productId, productName:product.productName, quantity:qty, price:Number(product.salePrice || product.salePriceUsd), currency:product.currency || 'USD'});
+    });
+    if (!lines.length) throw new Error('Select at least one product.');
+    if (lines.some(function(line) { return line.currency !== lines[0].currency; })) throw new Error('Select products with the same currency in one order.');
+    sale.currency = lines[0].currency;
+    sale.amount = lines.reduce(function(sum, line) { return sum + line.quantity * line.price; }, 0);
+    sale.quantity = lines.reduce(function(sum, line) { return sum + line.quantity; }, 0);
+    sale.productName = lines.map(function(line) { return line.productName + ' × ' + line.quantity; }).join(', ');
+    sale.productId = '';
+  } else if (sale.orderMode === 'amount') {
+    sale.productName = 'Amount order'; sale.productId = ''; sale.quantity = 1;
+    if (['GBP','CAD','AUD','USD'].indexOf(sale.currency) === -1) throw new Error('Choose a valid order currency.');
+  }
   var catalogProduct = null;
   var quantity = Number(sale.quantity || 1);
   if (!isFinite(quantity) || quantity <= 0) throw new Error('Quantity must be positive.');
@@ -67,13 +93,21 @@ function saveStorePilotSale(sale) {
   }
   var productName = String((catalogProduct && catalogProduct.productName) || sale.productName || '').trim();
   if (!productName) throw new Error('Product name is required.');
-  var unitPriceUsd = catalogProduct ? Number(catalogProduct.salePriceUsd) : 0;
-  var amount = Number(sale.amountUsd || (unitPriceUsd * quantity));
+  var unitPriceUsd = catalogProduct ? Number(catalogProduct.salePriceUsd || 0) : 0;
+  var currency = catalogProduct && catalogProduct.currency || sale.currency || 'USD';
+  var sourceAmount = Number(sale.amount || sale.amountUsd || ((catalogProduct && catalogProduct.salePrice || unitPriceUsd) * quantity));
+  var amount = sourceAmount;
+  if (currency !== 'USD') {
+    amount = storePilotRoundMoney_(sourceAmount * getStorePilotLiveExchangeRate(currency).rateToMad / getStorePilotLiveExchangeRate('USD').rateToMad);
+    unitPriceUsd = amount / quantity;
+  }
   if (!isFinite(amount) || amount <= 0) throw new Error('Sale amount must be positive USD.');
   var account = getStorePilotPayoutAccounts().filter(function(row) { return row.accountId === sale.accountId && row.storeId === sale.storeId && row.active; })[0];
   if (!account) throw new Error('Choose an active payout account linked to this store.');
+  var accountCurrency = account.country === 'UK' ? 'GBP' : account.country === 'Canada' ? 'CAD' : 'AUD';
+  if (sale.orderMode !== 'amount' && currency !== 'USD' && currency !== accountCurrency) throw new Error('The product and payout account must use the same currency.');
   var saleDate = sale.saleDate || Utilities.formatDate(new Date(), Session.getScriptTimeZone(), 'yyyy-MM-dd');
-  var normalized = {scheduleId:'sale-' + Utilities.getUuid().slice(0, 10), storeId:sale.storeId, accountId:account.accountId, saleDate:saleDate, productName:productName, amountUsd:amount, expectedDate:storePilotAddBusinessDays_(saleDate, Number(account.durationDays)), status:'waiting', createdAt:new Date(), storeStatusConfirmed:false, productId:catalogProduct ? catalogProduct.productId : '', quantity:quantity, unitPriceUsd:unitPriceUsd};
+  var normalized = {scheduleId:'sale-' + Utilities.getUuid().slice(0, 10), storeId:sale.storeId, accountId:account.accountId, saleDate:saleDate, productName:productName, amountUsd:amount, sourceAmount:sourceAmount, currency:currency, expectedDate:storePilotAddBusinessDays_(saleDate, Number(account.durationDays)), status:'waiting', createdAt:new Date(), storeStatusConfirmed:false, productId:catalogProduct ? catalogProduct.productId : '', quantity:quantity, unitPriceUsd:unitPriceUsd, lineItems:JSON.stringify(lines)};
   storePilotAppendObject_('15_payout_schedule', normalized);
   saveStorePilotTransaction({storeId:sale.storeId, type:'sale', direction:'inflow', amount:amount, currency:'USD', date:saleDate, note:normalized.productName});
   storePilotInvalidateDashboardCache_();
@@ -84,7 +118,9 @@ function saveStorePilotUsdExpense(expense) {
   if (!expense || !expense.storeId || ['Facebook ads','Subscription','Other'].indexOf(expense.category) === -1) throw new Error('Select a store and an expense category.');
   var amount = Number(expense.amountUsd);
   if (!isFinite(amount) || amount <= 0) throw new Error('Expense must be positive USD.');
-  var row = {expenseId:'exp-' + Utilities.getUuid().slice(0, 10), storeId:expense.storeId, date:expense.date || Utilities.formatDate(new Date(), Session.getScriptTimeZone(), 'yyyy-MM-dd'), category:expense.category, amountUsd:amount, frequency:'once', description:String(expense.description || '').trim()};
+  var occurredAt = expense.occurredAt ? new Date(expense.occurredAt) : new Date();
+  if (!isFinite(occurredAt.getTime()) || occurredAt.getTime() > Date.now()) throw new Error('Choose the current time or a past expense date.');
+  var row = {expenseId:'exp-' + Utilities.getUuid().slice(0, 10), storeId:expense.storeId, date:Utilities.formatDate(occurredAt, Session.getScriptTimeZone(), "yyyy-MM-dd'T'HH:mm:ss"), category:expense.category, amountUsd:amount, frequency:'once', description:String(expense.description || '').trim()};
   storePilotAppendObject_('16_store_expenses', row);
   saveStorePilotTransaction({storeId:row.storeId, type:'expense', direction:'outflow', amount:amount, currency:'USD', date:row.date, note:row.category + (row.description ? ': ' + row.description : '')});
   storePilotInvalidateDashboardCache_();
@@ -160,8 +196,14 @@ function saveStorePilotPayout(payout) {
   var gross = Number(payout.grossAmount);
   if (sourceMode === 'single_sale' || sourceMode === 'multiple_sales') {
     sourceUsdRateToMad = Number(payout.sourceUsdRateToMad || 0);
-    if (!isFinite(sourceUsdRateToMad) || sourceUsdRateToMad <= 0) throw new Error('The live USD rate is not available yet. Try again or enter the payout amount directly.');
-    gross = storePilotRoundMoney_(sourceUsdAmount * sourceUsdRateToMad / rate.rateToMad);
+    if (selectedSales.some(function(sale) { return !sale.currency || sale.currency !== payout.currency; }) && (!isFinite(sourceUsdRateToMad) || sourceUsdRateToMad <= 0)) throw new Error('The live USD rate is not available yet. Try again or enter the payout amount directly.');
+    gross = storePilotRoundMoney_(selectedSales.reduce(function(total, sale) {
+      if (sale.currency && sale.currency !== 'USD') {
+        if (sale.currency === payout.currency) return total + Number(sale.sourceAmount);
+        return total + Number(sale.amountUsd) * sourceUsdRateToMad / rate.rateToMad;
+      }
+      return total + Number(sale.amountUsd) * sourceUsdRateToMad / rate.rateToMad;
+    }, 0));
   }
   var fees = Number(payout.fees || 0);
   var adjustments = Number(payout.adjustments || 0);

@@ -104,6 +104,10 @@ function storePilotObjectsFromSheet_(sheet) {
 function storePilotAppendObject_(sheetName, object) {
   var sheet = storePilotSheet_(sheetName);
   var headers = storePilotHeaders_(sheet);
+  var extraHeaders = sheetName === '17_product_catalog' ? ['salePrice', 'currency'] : sheetName === '15_payout_schedule' ? ['sourceAmount', 'currency', 'lineItems'] : [];
+  extraHeaders.forEach(function(header) {
+    if (headers.indexOf(header) === -1) { sheet.getRange(1, headers.length + 1).setValue(header); headers.push(header); }
+  });
   if (headers.indexOf('createdAt') === -1) {
     sheet.getRange(1, headers.length + 1).setValue('createdAt');
     headers.push('createdAt');

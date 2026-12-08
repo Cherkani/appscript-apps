@@ -127,3 +127,9 @@ function getLatestStorePilotRates() {
   });
   return Object.keys(latest).map(function(key) { return latest[key]; });
 }
+
+function getStorePilotSettingsRates() {
+  return {rates:['USD','GBP','CAD','AUD'].map(function(currency) {
+    return getStorePilotLiveExchangeRate(currency);
+  }), retrievedAt:new Date().toISOString()};
+}

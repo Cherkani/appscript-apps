@@ -29,3 +29,56 @@ test('closing from a due notification closes the event without recording a payou
   c.confirmStorePilotPayoutStoreStatus('sale', 'closed');
   assert.deepEqual(updates, ['closed', 'closed']);
 });
+
+test('new product inherits country currency and ignores client currency', () => {
+  for (const [country, currency] of [['UK','GBP'], ['Canada','CAD'], ['Australia','AUD']]) {
+    const c = context();
+    c.getStorePilotPayoutAccounts = () => [{storeId:'s', country, active:true}];
+    c.storePilotAppendObject_ = () => {};
+    const product = c.saveStorePilotCatalogProduct({storeId:'s', productName:'Example', salePrice:25, currency:'USD'});
+    assert.equal(product.currency, currency);
+    assert.equal(product.salePrice, 25);
+    assert.equal(product.salePriceUsd, undefined);
+  }
+});
+
+test('native sale keeps its amount and stores a USD equivalent for reports', () => {
+  const c = context();
+  c.getStorePilotProductCatalog = () => [{productId:'p', storeId:'s', productName:'Product', currency:'GBP', salePrice:25}];
+  c.getStorePilotPayoutAccounts = () => [{accountId:'a', storeId:'s', country:'UK', durationDays:3, active:true}];
+  c.getStorePilotLiveExchangeRate = currency => ({rateToMad:currency === 'GBP' ? 12 : 10});
+  c.storePilotRoundMoney_ = value => Math.round(value * 100) / 100;
+  c.storePilotAppendObject_ = () => {};
+  c.saveStorePilotTransaction = () => {};
+  c.storePilotInvalidateDashboardCache_ = () => {};
+  const sale = c.saveStorePilotSale({storeId:'s', accountId:'a', productId:'p', quantity:2, amount:50});
+  assert.equal(sale.currency, 'GBP');
+  assert.equal(sale.sourceAmount, 50);
+  assert.equal(sale.amountUsd, 60);
+});
+
+test('product orders calculate totals server-side and reject other-store products', () => {
+  const c = context();
+  c.getStorePilotProductCatalog = () => [
+    {productId:'p', storeId:'s', productName:'One', salePrice:10, currency:'GBP'},
+    {productId:'q', storeId:'s', productName:'Two', salePrice:20, currency:'GBP'},
+    {productId:'x', storeId:'other', productName:'Other', salePrice:1, currency:'GBP'}
+  ];
+  c.getStorePilotPayoutAccounts = () => [{accountId:'a', storeId:'s', country:'UK', active:true, durationDays:3}];
+  c.getStorePilotLiveExchangeRate = () => ({rateToMad:1});
+  c.storePilotRoundMoney_ = n => n;
+  c.storePilotAppendObject_ = () => {};
+  c.saveStorePilotTransaction = () => {};
+  c.storePilotInvalidateDashboardCache_ = () => {};
+  const order = {storeId:'s', accountId:'a', orderMode:'products', amount:1, items:[{productId:'p', quantity:2}, {productId:'q', quantity:3}]};
+  const saved = c.saveStorePilotSale(order);
+  assert.equal(saved.sourceAmount, 80);
+  assert.equal(JSON.parse(saved.lineItems).length, 2);
+  assert.throws(() => c.saveStorePilotSale({...order, items:[{productId:'x', quantity:1}]}));
+  assert.throws(() => c.saveStorePilotSale({...order, items:[]}));
+  assert.throws(() => c.saveStorePilotSale({...order, items:[{productId:'p', quantity:0.5}]}));
+  const direct = c.saveStorePilotSale({storeId:'s', accountId:'a', orderMode:'amount', currency:'CAD', amount:70});
+  assert.equal(direct.currency, 'CAD');
+  assert.equal(direct.sourceAmount, 70);
+  assert.equal(direct.productName, 'Amount order');
+});
