@@ -62,53 +62,28 @@ function getStorePilotDashboardData(filters) {
 
   var setup = getStorePilotSetupStatus();
   if (!setup.ready) {
-    var emptyResult = {
-      setup: setup,
-      demoData: { hasDemoData: false, taggedRows: 0 },
-      stores: [],
-      payouts: [], adSpend: [], products: [], subscriptions: [],
-      rates: [],
-      transactions: [],
-      balances: { initialCapital: 0, totalInflows: 0, totalOutflows: 0, availableCash: 0, estimatedProfit: 0 },
-      upcomingBills: [],
-      debts: []
-    };
+    var emptyResult = { setup: setup, stores: [], payoutAccounts: [], payoutSchedule: [], storeExpenses: [], payouts: [], productCatalog: [], rates: [], availableMonths: [] };
     storePilotWriteDashboardCache_(cacheKey, emptyResult);
     return emptyResult;
   }
   var allTransactions = getStorePilotTransactions();
   var stores = getStorePilotStores();
-  var subscriptions = getStorePilotSubscriptions();
   var payouts = getStorePilotPayouts();
-  var adSpend = getStorePilotAdSpend();
-  var products = getStorePilotProducts();
+  var productCatalog = getStorePilotProductCatalog();
   var rates = getLatestStorePilotRates();
-  var debts = getStorePilotDebts();
-  var transactions = allTransactions.slice();
-  if (filters.storeId) transactions = transactions.filter(function(row) { return row.storeId === filters.storeId; });
-  if (filters.month) transactions = transactions.filter(function(row) { return storePilotDateKey_(row.date).slice(0, 7) === filters.month; });
+  var payoutAccounts = getStorePilotPayoutAccounts();
+  var payoutSchedule = getStorePilotPayoutSchedule();
+  var storeExpenses = storePilotObjectsFromSheet_(storePilotSheet_('16_store_expenses'));
   var result = {
     setup: setup,
-    demoData: getStorePilotDemoDataStatus(stores, allTransactions, [
-      rates,
-      products,
-      payouts,
-      adSpend,
-      subscriptions,
-      debts
-    ]),
     stores: stores,
+    payoutAccounts: payoutAccounts,
+    payoutSchedule: payoutSchedule,
+    storeExpenses: storeExpenses,
     availableMonths: Array.from(new Set(allTransactions.map(function(row) { return storePilotDateKey_(row.date).slice(0, 7); }).filter(Boolean))).sort().reverse(),
     payouts: payouts,
-    adSpend: adSpend,
-    products: products,
-    subscriptions: subscriptions,
-    rates: rates,
-    transactions: transactions.slice(-100).reverse(),
-    balances: storePilotCalculateBalances_(transactions),
-    aggregates: getStorePilotDashboardAggregates(transactions),
-    upcomingBills: getStorePilotUpcomingBills(subscriptions),
-    debts: debts
+    productCatalog: productCatalog,
+    rates: rates
   };
   storePilotWriteDashboardCache_(cacheKey, result);
   return result;

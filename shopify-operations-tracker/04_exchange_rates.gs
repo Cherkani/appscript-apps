@@ -2,6 +2,9 @@ var STOREPILOT_FX_API = 'https://api.frankfurter.dev/v2/rate/';
 
 function storePilotLiveRateFor_(currency) {
   storePilotAssertCurrency_(currency);
+  if (currency === 'MAD') {
+    return { currency: 'MAD', quoteCurrency: 'MAD', rateToMad: 1, rateDate: Utilities.formatDate(new Date(), Session.getScriptTimeZone(), 'yyyy-MM-dd'), source: 'same currency' };
+  }
   var retrievedAt = new Date();
   var response;
   try {
@@ -34,7 +37,16 @@ function storePilotLiveRateFor_(currency) {
   };
 }
 
+function getStorePilotLiveExchangeRate(currency) {
+  var rate = storePilotLiveRateFor_(String(currency || '').toUpperCase());
+  return { currency: rate.currency, rateToMad: rate.rateToMad, rateDate: rate.rateDate, source: rate.source };
+}
+
 function storePilotRateForSave_(currency, manualRate) {
+  storePilotAssertCurrency_(currency);
+  if (currency === 'MAD') {
+    return { currency: 'MAD', rateToMad: 1, rateDate: Utilities.formatDate(new Date(), Session.getScriptTimeZone(), 'yyyy-MM-dd'), source: 'same currency' };
+  }
   if (manualRate !== undefined && manualRate !== null && manualRate !== '') {
     storePilotAssertPositiveNumber_(manualRate, 'Exchange rate');
     return {
@@ -65,7 +77,7 @@ function fetchStorePilotExchangeRates() {
 
   var retrievedAt = new Date();
   var rateDate = Utilities.formatDate(retrievedAt, Session.getScriptTimeZone(), 'yyyy-MM-dd');
-  var rows = STOREPILOT_SUPPORTED_CURRENCIES.map(function(currency) {
+  var rows = STOREPILOT_SUPPORTED_CURRENCIES.filter(function(currency) { return currency !== 'MAD'; }).map(function(currency) {
     var response = UrlFetchApp.fetch(STOREPILOT_FX_API + currency.toLowerCase() + '/mad', { muteHttpExceptions: true });
     var code = response.getResponseCode();
     if (code < 200 || code >= 300) throw new Error('FX request failed for ' + currency + ': HTTP ' + code);

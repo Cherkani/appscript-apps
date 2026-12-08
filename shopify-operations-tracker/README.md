@@ -1,6 +1,6 @@
 # StorePilot Ledger
 
-StorePilot Ledger is a Google Apps Script web app backed by Google Sheets. It tracks Shopify store capital, payouts, product costs, ad spend, subscriptions, debts, and currency conversions reported in MAD.
+StorePilot Ledger is a Google Apps Script web app backed by Google Sheets. It tracks stores, recorded product sales, expected and received payouts, USD expenses, and exchange rates with payout values reported in MAD.
 
 ## How the project is connected
 
@@ -59,11 +59,11 @@ If you prefer to initialize from the Apps Script editor, choose the function in 
 
 1. `createStorePilotSheets()` — creates or repairs the tracker tabs and headers.
 2. `migrateStorePilotSchema()` — adds new columns to an existing tracker without shifting or deleting rows.
-3. `fetchStorePilotExchangeRates()` — fetches the current CAD/AUD/GBP reference rates into the spreadsheet.
+3. `fetchStorePilotExchangeRates()` — fetches the current USD/CAD/AUD/GBP reference rates into the spreadsheet.
 4. Optional: `createStorePilotFxTrigger()` — schedules daily rate refreshes.
 5. Optional: `createStorePilotReminderTrigger()` — schedules upcoming-bill reminders.
 
-Google will request the Apps Script permissions the first time you run functions. Review and authorize them in Google's prompt. On the **Setup & data** page, **Load demo data** appends five sample stores and related finance records so the dashboard charts can be previewed, even when the tracker already has user records. Existing rows are preserved. Running the seed again reports that demo data is already present instead of creating another copy. **Erase demo data** removes only seed-tagged rows and removes a demo store only when no remaining records use it.
+Google will request the Apps Script permissions the first time you run functions. Review and authorize them in Google's prompt. The app's **Settings** page can create or repair tracker tabs and refresh exchange rates. Existing records are preserved.
 
 ## Deploy and open the app
 
@@ -96,16 +96,16 @@ The tests run against pure finance logic. They do not exercise Apps Script servi
 
 ## UI testing
 
-Use the deployed web app URL while signed into an account allowed by the deployment. Check navigation, forms, tables, dashboard filters, empty states, and narrow-screen layout. Use a test spreadsheet with demo data for end-to-end testing. Browser checks against Apps Script are needed to verify `google.script.run` and spreadsheet-backed behavior.
+Use the deployed web app URL while signed into an account allowed by the deployment. Check navigation, forms, tables, dashboard filters, empty states, and narrow-screen layout. Use a test spreadsheet and enter a few sample records to verify `google.script.run` and spreadsheet-backed behavior.
 
-Each data area has its own sidebar screen and table. The store and month selectors in the top bar apply across the lists; the search field on each table searches only that list. Use the rows-per-page selector and page controls to move through longer histories. Add actions open a dialog, and successful saves refresh the displayed data. Processing appears while a request is running; brief completion notices fade away, while errors stay visible until replaced.
+The sidebar groups the main workflows into Dashboard, Stores, Products, Orders, Payouts, Reports, and Settings. Record a sale from Orders; its expected payout date follows the linked account's business-day delay. Confirm whether the store is open when a payout is due, then record the received amount using the live exchange rate or a manual rate. Reports summarize sales, payouts, and USD expenses.
 
-On phones, open the navigation with the menu button in the top bar; it closes after choosing a screen, tapping outside it, or pressing Escape. Setup, demo data, and refresh actions are on the **Setup & data** page, not in the navigation drawer or dashboard. Dashboard charts use SVG fallbacks when Chart.js is unavailable, and show an empty state when the selected period has no chart data.
+On phones, open the navigation with the menu button in the top bar; it closes after choosing a screen, tapping outside it, or pressing Escape.
 
 ## Safety and data
 
 - Start with a test spreadsheet. `createStorePilotSheets()` preserves unrelated tabs and existing rows.
-- `fillStorePilotDemoData()` is for a blank test spreadsheet and will refuse to mix demo rows into existing store/transaction data.
+- Existing legacy spreadsheet tabs are retained for data preservation; the current app interface focuses on the workflows described above.
 - Avoid uploading real customer, payment, or Shopify production data until the test flow is verified.
 - Keep credentials and OAuth tokens out of this repository and the README.
 - The app uses the public Frankfurter endpoint for reference exchange rates; manual rates remain available when needed.

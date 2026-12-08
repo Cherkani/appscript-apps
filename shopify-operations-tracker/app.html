@@ -1,7 +1,10 @@
 <script>
   (function() {
-    let latestRates = [];
-    const charts = {};
+    let latestStores = [];
+    let latestDashboardData = null;
+    let latestPayoutAccounts = [];
+    let latestPayoutSchedule = [];
+    const reportCharts = {};
     let statusTimer = null;
     let dashboardLoadTimer = null;
     let dashboardLoadSequence = 0;
@@ -35,6 +38,7 @@
       const heading = document.querySelector(`.view-section.is-active h1, .view-section.is-active h2`);
       if (heading) heading.focus({ preventScroll: true });
       if (updateUrl) history.pushState({ view: activeView }, '', `#${activeView}`);
+      if (activeView === 'reports' && latestDashboardData) requestAnimationFrame(() => render(latestDashboardData));
       return activeView;
     }
 
@@ -45,7 +49,12 @@
       setMobileNavigation(false);
     }
 
-    document.querySelectorAll('.nav-item').forEach(link => link.addEventListener('click', navigateToSection));
+    const primaryNavigation = document.querySelector('#app-sidebar nav');
+    primaryNavigation.addEventListener('click', function(event) {
+      const link = event.target.closest('a.nav-item[href^="#"]');
+      if (!link || !primaryNavigation.contains(link)) return;
+      navigateToSection({ currentTarget: link, preventDefault: () => event.preventDefault() });
+    });
     const mobileNavToggle = document.getElementById('mobile-nav-toggle');
     const mobileNavBackdrop = document.getElementById('mobile-nav-backdrop');
     const sidebar = document.getElementById('app-sidebar');
@@ -76,8 +85,22 @@
     function closeModal() { if (!activeModal) return; activeModal.classList.remove('is-open'); activeModal.setAttribute('aria-hidden', 'true'); document.body.classList.remove('modal-open'); activeModal = null; if (modalOpener) modalOpener.focus(); modalOpener = null; }
     document.addEventListener('click', event => {
       const opener = event.target.closest('[data-open-modal]');
-      if (opener) { modalOpener = opener; activeModal = document.getElementById(opener.dataset.openModal); if (activeModal) { activeModal.classList.add('is-open'); activeModal.setAttribute('aria-hidden', 'false'); document.body.classList.add('modal-open'); activeModal.querySelectorAll('input[type="date"]').forEach(input => { if (!input.value) { const now = new Date(); input.value = [now.getFullYear(),String(now.getMonth()+1).padStart(2,'0'),String(now.getDate()).padStart(2,'0')].join('-'); } }); if (opener.dataset.debtId) { const picker = activeModal.querySelector('[name="debtId"]'); if (picker) picker.value = opener.dataset.debtId; } const first = activeModal.querySelector('input:not([type="hidden"]),select,textarea'); if (first) first.focus(); } return; }
+      if (opener) { if (opener.dataset.viewToOpen) setActiveView(opener.dataset.viewToOpen, true); modalOpener = opener; activeModal = document.getElementById(opener.dataset.openModal); if (activeModal) { if (activeModal.id === 'catalog-product-modal') { const storeId = document.getElementById('catalog-store-filter').value; activeModal.querySelector('[name="storeId"]').value = storeId; const store = latestStores.find(item => item.storeId === storeId); document.getElementById('catalog-product-description').textContent = store ? `Add a product to ${store.storeName}.` : 'Choose a store on the Products page first.'; } if (activeModal.id === 'report-export-modal') { const form = activeModal.querySelector('form'); form.elements.from.value = document.getElementById('report-from').value; form.elements.to.value = document.getElementById('report-to').value; form.elements.storeId.value = document.getElementById('report-store-select').value; } activeModal.classList.add('is-open'); activeModal.setAttribute('aria-hidden', 'false'); document.body.classList.add('modal-open'); activeModal.querySelectorAll('input[type="date"]').forEach(input => { if (!input.value) { const now = new Date(); input.value = [now.getFullYear(),String(now.getMonth()+1).padStart(2,'0'),String(now.getDate()).padStart(2,'0')].join('-'); } }); const first = activeModal.querySelector('input:not([type="hidden"]),select,textarea'); if (first) first.focus(); } return; }
       if (event.target.closest('.modal-close, .modal-cancel') || event.target.classList.contains('modal-backdrop')) closeModal();
+    });
+    document.addEventListener('click', event => {
+      const action = event.target.closest('[data-payout-event-action]');
+      if (!action) return;
+      const accountPicker = document.querySelector('#payout-form [name="accountId"]');
+      if (!accountPicker) return;
+      accountPicker.value = action.dataset.accountId;
+      if (action.dataset.scheduleId) document.querySelector('#payout-form input[name="sourceMode"][value="single_sale"]').checked = true;
+      accountPicker.dispatchEvent(new Event('change', { bubbles: true }));
+      if (action.dataset.scheduleId) {
+        const saleChoice = [...document.querySelectorAll('#payout-sale-options input[name="scheduleIds"]')].find(input => input.value === action.dataset.scheduleId);
+        if (saleChoice) saleChoice.checked = true;
+        updatePayoutSourceMode();
+      }
     });
     document.addEventListener('keydown', event => {
       if (event.key === 'Escape') {
@@ -95,37 +118,29 @@
     });
 
     function render(data) {
-      const balances = data.balances || {};
-      document.getElementById('kpi-capital').textContent = money(balances.initialCapital);
-      document.getElementById('kpi-inflows').textContent = money(balances.totalInflows);
-      document.getElementById('kpi-outflows').textContent = money(balances.totalOutflows);
-      document.getElementById('kpi-cash').textContent = money(balances.availableCash);
-      document.getElementById('kpi-profit').textContent = money(balances.estimatedProfit);
-
+      latestDashboardData = data;
+      const schedule = data.payoutSchedule || [];
       const rates = data.rates || [];
-      latestRates = rates;
-      document.getElementById('rates-list').textContent = rates.length
-        ? rates.map(rate => `1 ${escapeHtml(rate.currency)} = ${escapeHtml(rate.rateToMad)} MAD`).join(' · ')
-        : 'No rates cached yet.';
+      const currenciesToShow = ['USD', 'GBP', 'CAD', 'AUD'];
+      const rateRows = document.getElementById('exchange-rate-rows');
+      if (rateRows) rateRows.innerHTML = currenciesToShow.map(currency => {
+        const rate = rates.find(item => item.currency === currency);
+        return rate
+          ? `<tr><td><strong>${currency}</strong></td><td>1 ${currency} = ${Number(rate.rateToMad).toLocaleString('en-MA', { maximumFractionDigits: 4 })} MAD</td><td>${escapeHtml(rate.rateDate || '—')}</td><td>${escapeHtml(rate.source || '—')}</td></tr>`
+          : `<tr><td><strong>${currency}</strong></td><td colspan="3">Rate unavailable. Use Refresh exchange rates.</td></tr>`;
+      }).join('');
 
       const stores = data.stores || [];
+      latestStores = stores;
       const setupReady = Boolean(data.setup && data.setup.ready);
-      const demoData = data.demoData || { hasDemoData: false };
       const setupButton = document.getElementById('setup-button');
       setupButton.hidden = setupReady;
       const setupState = document.getElementById('setup-state');
       setupState.textContent = setupReady ? 'Ready' : 'Needs setup';
       setupState.classList.toggle('is-ready', setupReady);
-      document.getElementById('demo-tool').hidden = !setupReady;
-      const demoButton = document.getElementById('demo-button');
-      demoButton.disabled = !setupReady || demoData.hasDemoData;
-      demoButton.title = !setupReady
-        ? 'Run first-time setup before loading sample records.'
-        : demoData.hasDemoData
-          ? 'Demo data is already present. Erase it before adding it again.'
-          : 'Add sample records while keeping existing tracker data.';
-      document.getElementById('erase-demo-button').hidden = !demoData.hasDemoData;
       document.getElementById('refresh-button').disabled = !setupReady;
+      const fetchRatesButton = document.getElementById('fetch-rates-button');
+      if (fetchRatesButton) fetchRatesButton.disabled = !setupReady;
       document.querySelectorAll('[data-requires-store]').forEach(button => {
         button.disabled = stores.length === 0;
         button.title = stores.length ? '' : 'Add a store first to create this record.';
@@ -134,39 +149,20 @@
       const selectedStore = document.getElementById('store-select').value;
       document.getElementById('store-select').innerHTML = '<option value="all">All stores</option>' + stores.map(store => `<option value="${escapeHtml(store.storeId)}">${escapeHtml(store.storeName)}</option>`).join('');
       if (stores.some(store => store.storeId === selectedStore)) document.getElementById('store-select').value = selectedStore;
-      const months = data.availableMonths || [...new Set((data.transactions || []).map(row => String(row.date || '').slice(0, 7)).filter(Boolean))].sort().reverse();
+      const months = data.availableMonths || [];
       const selectedMonth = document.getElementById('month-select').value;
       document.getElementById('month-select').innerHTML = '<option value="all">All time</option>' + months.map(month => `<option value="${month}">${month}</option>`).join('');
       if (months.includes(selectedMonth)) document.getElementById('month-select').value = selectedMonth;
-      const storeSelect = document.getElementById('transaction-store');
-      storeSelect.innerHTML = stores.length
-        ? stores.map(store => `<option value="${escapeHtml(store.storeId)}">${escapeHtml(store.storeName)}</option>`).join('')
-        : '<option value="">Add a store first</option>';
       document.querySelectorAll('.operation-store').forEach(select => {
+        const previousStore = select.value;
         const globalOption = select.classList.contains('allow-global') ? '<option value="">Global</option>' : '';
         select.innerHTML = globalOption + (stores.length
           ? stores.map(store => `<option value="${escapeHtml(store.storeId)}">${escapeHtml(store.storeName)}</option>`).join('')
           : '<option value="">Add a store first</option>');
+        if (stores.some(store => store.storeId === previousStore)) select.value = previousStore;
       });
 
-      const rows = data.transactions || [];
       const storeNames = Object.fromEntries(stores.map(store => [store.storeId, store.storeName]));
-      const uniqueValues = values => [...new Set(values.map(value => String(value || '').trim()).filter(Boolean))].sort();
-      const setDatalist = (id, inputName, values) => {
-        let list = document.getElementById(id);
-        if (!list) {
-          list = document.createElement('datalist');
-          list.id = id;
-          document.body.appendChild(list);
-        }
-        if (list) list.innerHTML = uniqueValues(values).map(value => `<option value="${escapeHtml(value)}"></option>`).join('');
-        document.querySelectorAll(`input[name="${inputName}"]`).forEach(input => input.setAttribute('list', id));
-      };
-      setDatalist('supplier-options', 'supplier', (data.products || []).map(item => item.supplier));
-      setDatalist('provider-options', 'provider', (data.subscriptions || []).map(item => item.provider));
-      setDatalist('campaign-options', 'campaignName', (data.adSpend || []).map(item => item.campaignName));
-      setDatalist('ad-account-options', 'adAccount', (data.adSpend || []).map(item => item.adAccount));
-      setDatalist('reference-options', 'reference', rows.concat(data.payouts || []).map(item => item.reference));
       const activeStore = document.getElementById('store-select').value;
       const activeMonth = document.getElementById('month-select').value;
       const monthKey = value => {
@@ -181,59 +177,236 @@
         (activeStore === 'all' || item.storeId === activeStore) &&
         (activeMonth === 'all' || monthKey(item[dateField]) === activeMonth)
       );
-      document.getElementById('transaction-rows').innerHTML = rows.length
-        ? rows.map(row => `<tr><td>${escapeHtml(row.date)}</td><td>${escapeHtml(storeNames[row.storeId] || '—')}</td><td><span class="type-pill">${escapeHtml(row.type)}</span></td><td>${escapeHtml(row.amount || 0)} ${escapeHtml(row.currency)}</td><td>${money(row.madAmount)}</td><td>${escapeHtml(row.direction)}</td><td>${escapeHtml(row.note || '—')}</td></tr>`).join('')
-        : '<tr><td colspan="7" class="empty-cell">No transactions yet. Add your first transaction to start the ledger.</td></tr>';
+      const visibleSchedule = filterRows(schedule, 'saleDate');
+      const salesUsd = filterRows(schedule, 'saleDate').reduce((total, item) => total + Number(item.amountUsd || 0), 0);
+      const expenses = filterRows(data.storeExpenses || [], 'date');
+      const expensesUsd = expenses.reduce((total, item) => total + Number(item.amountUsd || 0), 0);
+      const payoutsMad = filterRows(data.payouts || [], 'payoutDate').reduce((total, item) => total + Number(item.madAmount || 0), 0);
+      const storeCount = activeStore === 'all' ? stores : stores.filter(store => store.storeId === activeStore);
+      const openCount = storeCount.filter(store => (store.storeStatus || 'open') === 'open').length;
+      const closedCount = storeCount.length - openCount;
+      const usd = value => `${Number(value || 0).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} USD`;
+      document.getElementById('kpi-capital').textContent = usd(salesUsd);
+      document.getElementById('kpi-inflows').textContent = usd(expensesUsd);
+      document.getElementById('kpi-outflows').textContent = usd(salesUsd - expensesUsd);
+      document.getElementById('kpi-cash').textContent = money(payoutsMad);
+      document.getElementById('kpi-profit').textContent = `${openCount} / ${closedCount}`;
+      const expenseRows = expenses.slice().sort((a, b) => String(b.date).localeCompare(String(a.date)));
+      renderReport(data, stores, schedule, storeNames, usd);
+      const orders = visibleSchedule;
+      document.getElementById('orders-rows').innerHTML = orders.length
+        ? orders.slice().sort((a, b) => String(b.saleDate).localeCompare(String(a.saleDate))).map(item => `<tr><td><strong>${escapeHtml(item.productName)}</strong></td><td>${escapeHtml(storeNames[item.storeId] || '—')}</td><td>${usd(item.amountUsd)}</td><td>${escapeHtml(String(item.saleDate || '').slice(0, 10))}</td><td>${escapeHtml(String(item.expectedDate || '').slice(0, 10))}</td><td><span class="status-pill">${item.status === 'received' ? 'Paid' : 'Pending'}</span></td></tr>`).join('')
+        : '<tr><td colspan="6" class="empty-cell">No orders recorded yet.</td></tr>';
+      const accounts = data.payoutAccounts || [];
+      latestPayoutAccounts = accounts;
+      const accountNames = Object.fromEntries(accounts.map(account => [account.accountId, account.accountName]));
       document.getElementById('store-rows').innerHTML = stores.length
-        ? stores.map(store => `<tr><td><strong>${escapeHtml(store.storeName)}</strong></td><td>${escapeHtml(store.shopifyDomain)}</td><td>${escapeHtml(store.defaultCurrency)}</td><td><span class="status-pill">${store.active ? 'Active' : 'Inactive'}</span></td></tr>`).join('')
-        : '<tr><td colspan="4" class="empty-cell">No stores yet. Add a store before recording activity.</td></tr>';
-      const renderRows = (id, items, cols, rowFn, label) => { const body = document.getElementById(id); if (body) body.innerHTML = items.length ? items.map(rowFn).join('') : `<tr><td colspan="${cols}" class="empty-cell">No ${label} yet.</td></tr>`; };
-      renderRows('payout-rows', filterRows(data.payouts, 'payoutDate'), 6, item => `<tr><td>${escapeHtml(item.payoutDate)}</td><td>${escapeHtml(storeNames[item.storeId] || '—')}</td><td>${escapeHtml(item.grossAmount)} ${escapeHtml(item.currency)}</td><td>${escapeHtml(item.fees)}</td><td><strong>${escapeHtml(item.netAmount)} ${escapeHtml(item.currency)}</strong></td><td>${escapeHtml(item.reference || '—')}</td></tr>`, 'payouts');
-      renderRows('ads-rows', filterRows(data.adSpend, 'date'), 6, item => `<tr><td>${escapeHtml(item.date)}</td><td>${escapeHtml(storeNames[item.storeId] || '—')}</td><td>${escapeHtml(item.campaignName || '—')}</td><td>${escapeHtml(item.adAccount || '—')}</td><td>${escapeHtml(item.amount)} ${escapeHtml(item.currency)}</td><td>${escapeHtml(item.objective || '—')}</td></tr>`, 'ad spend records');
-      renderRows('product-rows', filterRows(data.products, 'purchaseDate'), 7, item => `<tr><td>${escapeHtml(item.purchaseDate)}</td><td>${escapeHtml(storeNames[item.storeId] || '—')}</td><td><strong>${escapeHtml(item.productName)}</strong></td><td>${escapeHtml(item.sku || '—')}</td><td>${escapeHtml(item.supplier || '—')}</td><td>${escapeHtml(item.quantity)}</td><td>${escapeHtml(item.totalPrice)} ${escapeHtml(item.currency)}</td></tr>`, 'product purchases');
-      renderRows('subscription-rows', filterRows(data.subscriptions, 'nextBillingDate'), 6, item => `<tr><td><strong>${escapeHtml(item.name)}</strong></td><td>${escapeHtml(item.provider || '—')}</td><td>${escapeHtml(item.scope || 'store')}</td><td>${escapeHtml(item.amount)} ${escapeHtml(item.currency)}</td><td>${escapeHtml(item.frequency || 'monthly')}</td><td>${escapeHtml(item.nextBillingDate || '—')}</td></tr>`, 'subscriptions');
-      const debts = data.debts || [];
-      const filteredDebts = filterRows(debts, 'dueDate');
-      renderRows('debt-rows', filteredDebts, 8, item => `<tr><td><strong>${escapeHtml(item.personEntity)}</strong></td><td>${escapeHtml(item.debtType)}</td><td>${escapeHtml(item.direction === 'i_owe' ? 'I owe' : 'Owed to me')}</td><td>${escapeHtml(storeNames[item.storeId] || 'Global')}</td><td>${escapeHtml(item.originalAmount)} ${escapeHtml(item.currency)}</td><td><strong>${money(item.remainingMadAmount)}</strong></td><td>${escapeHtml(item.dueDate || '—')}</td><td>${Number(item.remainingMadAmount) > 0 ? `<button type="button" class="button-secondary table-action" data-open-modal="debt-payment-modal" data-debt-id="${escapeHtml(item.debtId)}">Record payment</button>` : '<span class="status-pill">Settled</span>'}</td></tr>`, 'debts');
-      const debtPicker = document.getElementById('debt-payment-select');
-      if (debtPicker) debtPicker.innerHTML = '<option value="">Choose a debt</option>' + debts.filter(item => Number(item.remainingMadAmount) > 0).map(item => `<option value="${escapeHtml(item.debtId)}">${escapeHtml(item.personEntity)} · ${money(item.remainingMadAmount)} remaining</option>`).join('');
-
-      const bills = (data.upcomingBills || []).filter(item =>
-        (activeStore === 'all' || !item.storeId || item.storeId === activeStore) &&
-        (activeMonth === 'all' || monthKey(item.nextBillingDate) === activeMonth)
-      );
-      document.getElementById('obligations-empty').textContent = bills.length
-        ? bills.map(item => `${escapeHtml(item.nextBillingDate)}: ${escapeHtml(item.name)} · ${money(item.madAmount)}`).join(' | ')
-        : 'No bills due in the next 30 days.';
-      document.getElementById('obligation-list').innerHTML = bills.length
-        ? bills.map(item => `<div class="obligation-item"><strong>${escapeHtml(item.name)}</strong><span>${escapeHtml(item.nextBillingDate)} · ${money(item.madAmount)} · ${escapeHtml(item.frequency)}</span></div>`).join('')
-        : '';
-
-      const summaryDebts = filterRows(debts, 'dueDate');
-      document.getElementById('debt-list').innerHTML = summaryDebts.length
-        ? summaryDebts.map(debt => {
-            const original = Number(debt.madAmount || 0);
-            const remaining = Number(debt.remainingMadAmount || 0);
-            const paidPercent = original ? Math.min(100, Math.round(((original - remaining) / original) * 100)) : 0;
-            return `<div class="debt-item"><strong>${escapeHtml(debt.personEntity)} · ${escapeHtml(debt.debtType)}</strong><span>${money(remaining)} remaining · ${paidPercent}% paid</span><div class="debt-track"><span style="width:${paidPercent}%"></span></div></div>`;
+        ? stores.map(store => {
+            const linked = accounts.filter(account => account.storeId === store.storeId && account.active);
+            const rows = linked.length ? linked : [null];
+            return rows.map((account, index) => {
+              const country = account ? account.country : '';
+              const currency = country === 'UK' ? 'GBP' : (country === 'Australia' ? 'AUD' : (country === 'Canada' ? 'CAD' : '—'));
+              const bankInfo = account && account.iban ? `•••• ${escapeHtml(String(account.iban).slice(-4))}` : 'Not linked';
+              return `<tr><td><strong>${index === 0 ? escapeHtml(store.storeName) : ''}</strong></td><td>${index === 0 ? `<span class="status-pill">${escapeHtml(store.storeStatus || 'open')}</span> <button class="button-secondary table-action" data-store-status="${escapeHtml(store.storeId)}" data-next-status="${store.storeStatus === 'closed' ? 'open' : 'closed'}">${store.storeStatus === 'closed' ? 'Reopen' : 'Close'}</button>` : ''}</td><td>${account ? escapeHtml(account.accountName) : '<button class="button-secondary table-action" data-open-modal="payout-account-modal">Link account</button>'}</td><td>${escapeHtml(country || '—')}</td><td>${currency}</td><td>${account ? `${escapeHtml(account.durationDays)} business days` : '—'}</td><td>${bankInfo}</td></tr>`;
+            }).join('');
           }).join('')
-        : '<span class="status">No debts recorded yet.</span>';
-
-      renderCharts(data.aggregates || {});
+        : '<tr><td colspan="7" class="empty-cell">No stores yet. Add your first store.</td></tr>';
+      latestPayoutSchedule = schedule;
+      const productCatalog = data.productCatalog || [];
+      const catalogFilter = document.getElementById('catalog-store-filter');
+      const currentCatalogStore = catalogFilter.value;
+      catalogFilter.innerHTML = stores.map(store => `<option value="${escapeHtml(store.storeId)}">${escapeHtml(store.storeName)}</option>`).join('');
+      catalogFilter.value = stores.some(store => store.storeId === currentCatalogStore)
+        ? currentCatalogStore
+        : (stores.some(store => store.storeId === activeStore) ? activeStore : (stores[0] ? stores[0].storeId : ''));
+      const saleStoreId = document.querySelector('#sale-form [name="storeId"]').value;
+      const saleProductPicker = document.querySelector('#sale-form [name="productId"]');
+      const previousProductId = saleProductPicker.value;
+      const storeCatalog = productCatalog.filter(item => item.storeId === saleStoreId);
+      saleProductPicker.innerHTML = storeCatalog.length
+        ? '<option value="">Choose product</option>' + storeCatalog.map(item => `<option value="${escapeHtml(item.productId)}" data-price="${escapeHtml(item.salePriceUsd)}">${escapeHtml(item.productName)} · ${usd(item.salePriceUsd)}</option>`).join('')
+        : '<option value="">Add a product first</option>';
+      if (storeCatalog.some(item => item.productId === previousProductId)) saleProductPicker.value = previousProductId;
+      const catalogStoreId = catalogFilter.value;
+      const visibleCatalog = productCatalog.filter(item => item.storeId === catalogStoreId);
+      const catalogSales = filterRows(schedule, 'saleDate').filter(item => item.productId && visibleCatalog.some(product => product.productId === item.productId));
+      document.getElementById('catalog-total-sales').textContent = `${usd(catalogSales.reduce((sum, item) => sum + Number(item.amountUsd || 0), 0))} total sales`;
+      document.getElementById('catalog-rows').innerHTML = visibleCatalog.length
+        ? visibleCatalog.map(product => {
+            const productSales = filterRows(schedule, 'saleDate').filter(item => item.productId === product.productId);
+            const units = productSales.reduce((sum, item) => sum + Number(item.quantity || 1), 0);
+            const total = productSales.reduce((sum, item) => sum + Number(item.amountUsd || 0), 0);
+            const pending = productSales.some(item => item.status !== 'received');
+            return `<tr><td><strong>${escapeHtml(product.productName)}</strong></td><td>${escapeHtml(storeNames[product.storeId] || '—')}</td><td>${escapeHtml(product.sku || '—')}</td><td>${usd(product.salePriceUsd)}</td><td>${units}</td><td>${usd(total)}</td><td><span class="status-pill">${pending ? 'Pending' : (productSales.length ? 'Paid' : '—')}</span></td></tr>`;
+          }).join('')
+        : '<tr><td colspan="7" class="empty-cell">No products for this store yet. Add a product with its sale price.</td></tr>';
+      applyInventoryFilters();
+      const today = new Date();
+      const todayKey = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, '0')}-${String(today.getDate()).padStart(2, '0')}`;
+      document.getElementById('schedule-rows').innerHTML = visibleSchedule.length
+        ? visibleSchedule.map(item => {
+            const expected = String(item.expectedDate).slice(0, 10);
+            const due = expected <= todayKey;
+            const action = item.status === 'received' ? 'Received' : (due ? 'Payout due' : 'Scheduled');
+            const confirmStatus = due && item.status !== 'received' && item.storeStatusConfirmed !== true
+              ? `<div class="event-status-actions"><button class="button-secondary" type="button" data-confirm-schedule="${escapeHtml(item.scheduleId)}" data-store-status-value="open">Store open</button><button class="button-secondary" type="button" data-confirm-schedule="${escapeHtml(item.scheduleId)}" data-store-status-value="closed">Store closed</button></div>`
+              : '';
+            const actionButton = item.status === 'received'
+              ? '<span class="status-pill">Received</span>'
+              : due
+                ? `${confirmStatus}${item.storeStatusConfirmed === true ? `<button class="primary" type="button" data-open-modal="payout-modal" data-view-to-open="payouts" data-payout-event-action data-account-id="${escapeHtml(item.accountId)}" data-schedule-id="${escapeHtml(item.scheduleId)}">Record payout</button>` : '<span class="status-pill status-needs-action">Confirm store status first</span>'}`
+                : '<span class="status-pill">Waiting</span>';
+            return `<tr><td><strong>${escapeHtml(item.productName)}</strong></td><td>${escapeHtml(storeNames[item.storeId] || '—')}</td><td>${escapeHtml(accountNames[item.accountId] || '—')}</td><td>${escapeHtml(item.amountUsd)} USD</td><td>${escapeHtml(item.saleDate)}</td><td><strong>${escapeHtml(item.expectedDate)}</strong></td><td><span class="status-pill">${action}</span></td><td>${actionButton}</td></tr>`;
+          }).join('')
+        : '<tr><td colspan="8" class="empty-cell">No payout events yet. Record a sale to schedule one.</td></tr>';
+      const alerts = visibleSchedule.filter(item => item.status !== 'received')
+        .sort((a, b) => String(a.expectedDate).localeCompare(String(b.expectedDate)));
+      const alertCount = document.getElementById('event-alert-count');
+      const alertList = document.getElementById('event-alert-list');
+      const navCount = document.getElementById('payout-event-nav-count');
+      if (navCount) { navCount.textContent = String(alerts.length); navCount.hidden = alerts.length === 0; }
+      if (alertCount && alertList) {
+        alertCount.textContent = String(alerts.length);
+      alertList.innerHTML = alerts.length
+          ? alerts.slice(0, 8).map(item => {
+              const expectedDate = String(item.expectedDate).slice(0, 10);
+              const overdue = expectedDate < todayKey;
+              const label = overdue ? 'Overdue' : (expectedDate === todayKey ? 'Due today' : 'Scheduled');
+              const needsStatus = expectedDate <= todayKey && item.storeStatusConfirmed !== true;
+              const statusAction = needsStatus ? `<div class="event-status-actions"><span>Confirm store status:</span><button class="button-secondary" type="button" data-confirm-schedule="${escapeHtml(item.scheduleId)}" data-store-status-value="open">Still open</button><button class="button-secondary" type="button" data-confirm-schedule="${escapeHtml(item.scheduleId)}" data-store-status-value="closed">Closed</button></div>` : '';
+              const payoutAction = expectedDate <= todayKey && item.storeStatusConfirmed === true
+                ? `<button class="primary" type="button" data-open-modal="payout-modal" data-view-to-open="payouts" data-payout-event-action data-account-id="${escapeHtml(item.accountId)}" data-schedule-id="${escapeHtml(item.scheduleId)}" data-requires-store>Record payout</button>`
+                : `<a class="button-secondary" href="#payouts">View payout</a>`;
+              return `<div class="event-alert-row${overdue ? ' is-overdue' : ''}"><div class="event-alert-copy"><strong>${label}: ${escapeHtml(item.productName)} · ${escapeHtml(storeNames[item.storeId] || 'Store')}</strong><span>${escapeHtml(item.amountUsd)} USD · ${escapeHtml(accountNames[item.accountId] || 'Payout account')} · Expected ${escapeHtml(expectedDate)}</span>${statusAction}</div>${payoutAction}</div>`;
+            }).join('')
+          : '<div class="empty-alert">No outstanding payout events. Record a sale to create the next event.</div>';
+      }
+      const saleStore = document.querySelector('#sale-form select[name="storeId"]');
+      const saleAccount = document.querySelector('#sale-form select[name="accountId"]');
+      if (saleStore && saleAccount) {
+        const selectedSaleStore = saleStore.value;
+        saleAccount.innerHTML = '<option value="">Choose account</option>' + accounts.filter(a => a.storeId === selectedSaleStore && a.active).map(a => `<option value="${escapeHtml(a.accountId)}">${escapeHtml(a.accountName)} · ${escapeHtml(a.durationDays)} business days</option>`).join('');
+      }
+      document.querySelectorAll('.payout-account').forEach(select => {
+        const form = select.closest('form');
+        const storeId = form.querySelector('[name="storeId"]')?.value || '';
+        select.innerHTML = '<option value="">Choose account</option>' + accounts.filter(a => (!storeId || a.storeId === storeId) && a.active).map(a => `<option value="${escapeHtml(a.accountId)}">${escapeHtml(storeNames[a.storeId] || 'Store')} · ${escapeHtml(a.accountName)} · ${escapeHtml(a.country)}</option>`).join('');
+      });
+      const renderRows = (id, items, cols, rowFn, label) => { const body = document.getElementById(id); if (body) body.innerHTML = items.length ? items.map(rowFn).join('') : `<tr><td colspan="${cols}" class="empty-cell">No ${label} yet.</td></tr>`; };
+      renderRows('payout-rows', filterRows(data.payouts, 'payoutDate'), 6, item => `<tr><td>${escapeHtml(String(item.payoutDate || '').slice(0, 10))}</td><td>${escapeHtml(storeNames[item.storeId] || '—')}</td><td>${escapeHtml(accountNames[item.accountId] || '—')}</td><td>${escapeHtml(item.sourceProducts || (item.sourceMode === 'amount' ? 'Direct amount' : '—'))}${item.sourceUsdAmount ? `<br><small>${escapeHtml(item.sourceUsdAmount)} USD</small>` : ''}</td><td>${escapeHtml(item.netAmount)} ${escapeHtml(item.currency)}</td><td><strong>${money(item.madAmount)}</strong></td></tr>`, 'payouts');
 
       if (!setupReady) {
-        setStatus('Spreadsheet setup is not complete. Open the Setup & data page to run first-time setup.');
+        setStatus('Spreadsheet setup is not complete. Open Settings to finish setup.');
       } else {
         setStatus('Dashboard ready.');
       }
       refreshTableSearches();
     }
 
+    function renderReport(data, stores, schedule, storeNames, usd) {
+      const storeSelect = document.getElementById('report-store-select');
+      const exportStoreSelect = document.querySelector('#report-export-form [name="storeId"]');
+      const selectedStore = storeSelect.value || 'all';
+      const storeOptions = '<option value="all">All stores</option>' + stores.map(store => `<option value="${escapeHtml(store.storeId)}">${escapeHtml(store.storeName)}</option>`).join('');
+      storeSelect.innerHTML = storeOptions;
+      exportStoreSelect.innerHTML = storeOptions;
+      storeSelect.value = selectedStore === 'all' || stores.some(store => store.storeId === selectedStore) ? selectedStore : 'all';
+      if (!document.getElementById('report-from').value || !document.getElementById('report-to').value) {
+        const end = new Date();
+        const start = new Date(end); start.setDate(start.getDate() - 29);
+        const iso = value => `${value.getFullYear()}-${String(value.getMonth() + 1).padStart(2, '0')}-${String(value.getDate()).padStart(2, '0')}`;
+        if (!document.getElementById('report-from').value) document.getElementById('report-from').value = iso(start);
+        if (!document.getElementById('report-to').value) document.getElementById('report-to').value = iso(end);
+      }
+      const from = document.getElementById('report-from').value;
+      const to = document.getElementById('report-to').value;
+      const inRange = item => (storeSelect.value === 'all' || item.storeId === storeSelect.value);
+      const inDates = date => (!from || String(date).slice(0, 10) >= from) && (!to || String(date).slice(0, 10) <= to);
+      const reportSales = schedule.filter(item => inRange(item) && inDates(item.saleDate));
+      const reportExpenses = (data.storeExpenses || []).filter(item => inRange(item) && inDates(item.date));
+      const reportPayouts = (data.payouts || []).filter(item => inRange(item) && inDates(item.payoutDate));
+      const salesTotal = reportSales.reduce((sum, item) => sum + Number(item.amountUsd || 0), 0);
+      const expensesTotal = reportExpenses.reduce((sum, item) => sum + Number(item.amountUsd || 0), 0);
+      const payoutsTotalMad = reportPayouts.reduce((sum, item) => sum + Number(item.madAmount || 0), 0);
+      document.getElementById('report-sales').textContent = usd(salesTotal);
+      document.getElementById('report-sales-total').textContent = usd(salesTotal);
+      document.getElementById('report-expenses').textContent = usd(expensesTotal);
+      document.getElementById('report-payouts').textContent = money(payoutsTotalMad);
+      const payoutCurrencies = {};
+      reportPayouts.forEach(item => {
+        const currency = item.currency || '—';
+        payoutCurrencies[currency] = payoutCurrencies[currency] || { original: 0, mad: 0 };
+        payoutCurrencies[currency].original += Number(item.netAmount || 0);
+        payoutCurrencies[currency].mad += Number(item.madAmount || 0);
+      });
+      const currencyFormat = (currency, value) => `${currency} ${Number(value || 0).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+      document.getElementById('report-currency-breakdown').innerHTML = Object.keys(payoutCurrencies).length
+        ? Object.keys(payoutCurrencies).sort().map(currency => `<div><i class="currency-dot currency-${escapeHtml(currency.toLowerCase())}"></i><strong>${escapeHtml(currency)}</strong><span>${currencyFormat(currency, payoutCurrencies[currency].original)}</span><small>${payoutsTotalMad ? `${(payoutCurrencies[currency].mad / payoutsTotalMad * 100).toFixed(1)}%` : '—'}</small></div>`).join('') + `<div class="currency-total"><strong>MAD</strong><span>${money(payoutsTotalMad)}</span></div>`
+        : 'No payouts in this period.';
+      const expenseRows = reportExpenses.slice().sort((a, b) => String(b.date).localeCompare(String(a.date)));
+      document.getElementById('report-expense-rows').innerHTML = expenseRows.length
+        ? expenseRows.map(item => `<tr><td>${escapeHtml(String(item.date || '').slice(0, 10))}</td><td>${escapeHtml(storeNames[item.storeId] || '—')}</td><td>${escapeHtml(item.category)}</td><td>${usd(item.amountUsd)}</td><td>${item.frequency === 'monthly' ? 'Monthly' : 'One time'}</td></tr>`).join('')
+        : '<tr><td colspan="5" class="empty-cell">No expenses recorded in this period.</td></tr>';
+      const transactionRows = reportSales.map(item => ({ date: item.saleDate, storeId: item.storeId, type: `Sale · ${item.productName}`, currency: 'USD', amount: Number(item.amountUsd || 0) }))
+        .concat(reportPayouts.map(item => ({ date: item.payoutDate, storeId: item.storeId, type: 'Payout received', currency: item.currency, amount: Number(item.netAmount || 0) })))
+        .concat(reportExpenses.map(item => ({ date: item.date, storeId: item.storeId, type: `Expense · ${item.category}`, currency: 'USD', amount: -Number(item.amountUsd || 0) })))
+        .sort((a, b) => String(b.date).localeCompare(String(a.date))).slice(0, 8);
+      document.getElementById('report-transaction-rows').innerHTML = transactionRows.length
+        ? transactionRows.map(item => `<tr><td>${escapeHtml(String(item.date || '').slice(0, 10))}</td><td>${escapeHtml(storeNames[item.storeId] || '—')}</td><td><span class="type-pill">${escapeHtml(item.type)}</span></td><td>${escapeHtml(item.currency)}</td><td class="report-amount${item.amount < 0 ? ' is-expense' : ''}">${item.amount < 0 ? '−' : ''}${Number(Math.abs(item.amount)).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} ${escapeHtml(item.currency)}</td></tr>`).join('')
+        : '<tr><td colspan="5" class="empty-cell">No transactions in this period.</td></tr>';
+      renderReportCharts(reportSales, reportPayouts, payoutsTotalMad);
+    }
+
+    function renderReportCharts(sales, payouts, totalMad) {
+      const salesByDate = {};
+      sales.forEach(item => { const date = String(item.saleDate || '').slice(0, 10); salesByDate[date] = (salesByDate[date] || 0) + Number(item.amountUsd || 0); });
+      const dates = Object.keys(salesByDate).sort();
+      const salesCanvas = document.getElementById('report-sales-chart');
+      if (reportCharts.sales) reportCharts.sales.destroy();
+      if (typeof Chart !== 'undefined' && dates.length) {
+        salesCanvas.hidden = false;
+        salesCanvas.parentElement.querySelector('.report-chart-empty')?.remove();
+        reportCharts.sales = new Chart(salesCanvas, { type:'line', data:{ labels:dates.map(date => date.slice(5)), datasets:[{ data:dates.map(date => salesByDate[date]), borderColor:'#079783', backgroundColor:'rgba(7,151,131,.16)', fill:true, tension:.35, pointRadius:2 }] }, options:{ responsive:true, maintainAspectRatio:false, plugins:{ legend:{display:false} }, scales:{ y:{ beginAtZero:true, grid:{color:'#e9eef4'} }, x:{ grid:{display:false} } } } });
+      } else {
+        salesCanvas.hidden = true;
+        let empty = salesCanvas.parentElement.querySelector('.report-chart-empty');
+        if (!empty) { empty = document.createElement('div'); empty.className = 'report-chart-empty'; salesCanvas.parentElement.appendChild(empty); }
+        empty.textContent = 'No sales recorded in this period.';
+      }
+      const totals = {};
+      payouts.forEach(item => { const currency = item.currency || '—'; totals[currency] = (totals[currency] || 0) + Number(item.madAmount || 0); });
+      const payoutCanvas = document.getElementById('report-payout-chart');
+      if (reportCharts.payouts) reportCharts.payouts.destroy();
+      const payoutLabels = Object.keys(totals).sort();
+      if (typeof Chart !== 'undefined' && payoutLabels.length) {
+        payoutCanvas.hidden = false;
+        payoutCanvas.parentElement.querySelector('.report-chart-empty')?.remove();
+        reportCharts.payouts = new Chart(payoutCanvas, { type:'doughnut', data:{ labels:payoutLabels, datasets:[{ data:payoutLabels.map(key => totals[key]), backgroundColor:['#079783','#37c5b0','#a4e8dc','#173e55'], borderWidth:0, hoverOffset:4 }] }, options:{ responsive:true, maintainAspectRatio:false, cutout:'70%', plugins:{ legend:{ position:'right', labels:{usePointStyle:true, boxWidth:8, padding:12, font:{size:10}} } } } });
+      } else {
+        payoutCanvas.hidden = true;
+        let empty = payoutCanvas.parentElement.querySelector('.report-chart-empty');
+        if (!empty) { empty = document.createElement('div'); empty.className = 'report-chart-empty'; payoutCanvas.parentElement.appendChild(empty); }
+        empty.textContent = 'No payouts recorded in this period.';
+      }
+      document.getElementById('report-payout-chart-center').textContent = money(totalMad);
+    }
+
     function installTableSearches() {
       document.querySelectorAll('.view-section .table-wrap').forEach((tableWrap, index) => {
-        if (tableWrap.previousElementSibling?.classList.contains('table-tools')) return;
         const tbody = tableWrap.querySelector('tbody');
         if (!tbody) return;
+        if (tbody.id === 'store-rows' || tbody.id === 'catalog-rows') return;
+        const existingToolbar = tableWrap.previousElementSibling?.classList.contains('table-tools') ? tableWrap.previousElementSibling : null;
+        const existingPagination = tableWrap.nextElementSibling?.classList.contains('table-pagination') ? tableWrap.nextElementSibling : null;
+        const rowCount = [...tbody.querySelectorAll('tr')].filter(row => !row.querySelector('.empty-cell') && row.cells.length > 1 && !row.dataset.searchEmpty).length;
+        if (rowCount <= 10) {
+          existingToolbar?.remove();
+          existingPagination?.remove();
+          [...tbody.querySelectorAll('tr')].forEach(row => { row.hidden = false; });
+          return;
+        }
+        if (existingToolbar) return;
         const toolbar = document.createElement('div');
         toolbar.className = 'table-tools';
         toolbar.innerHTML = `<label class="table-search"><i class="fas fa-search" aria-hidden="true"></i><input type="search" aria-label="Search table ${index + 1}" placeholder="Search this table" data-table-search="${index}"></label><span class="table-count" aria-live="polite"></span>`;
@@ -256,6 +429,22 @@
           pagination.dataset.page = button.dataset.page;
           refreshTableSearches();
         });
+      });
+    }
+
+    function applyInventoryFilters() {
+      const storeQuery = (document.getElementById('store-search')?.value || '').trim().toLocaleLowerCase();
+      const country = document.getElementById('store-country-filter')?.value || 'all';
+      document.querySelectorAll('#store-rows tr').forEach(row => {
+        if (row.querySelector('.empty-cell')) return;
+        row.hidden = Boolean((storeQuery && !row.textContent.toLocaleLowerCase().includes(storeQuery)) || (country !== 'all' && row.cells[3]?.textContent.trim() !== country));
+      });
+      const productQuery = (document.getElementById('catalog-search')?.value || '').trim().toLocaleLowerCase();
+      const payoutStatus = document.getElementById('catalog-status-filter')?.value || 'all';
+      document.querySelectorAll('#catalog-rows tr').forEach(row => {
+        if (row.querySelector('.empty-cell')) return;
+        const status = row.cells[6]?.textContent.trim();
+        row.hidden = Boolean((productQuery && !row.textContent.toLocaleLowerCase().includes(productQuery)) || (payoutStatus !== 'all' && status !== payoutStatus));
       });
     }
 
@@ -328,141 +517,15 @@
       }).getStorePilotDashboardData(filters);
     }
 
-    const chartPalette = ['#0284c7', '#0f766e', '#f97316', '#4572c4', '#7c3aed', '#64748b'];
-    function chartHost(canvasId) {
-      const canvas = document.getElementById(canvasId);
-      let fallback = canvas.parentElement.querySelector('.chart-fallback');
-      if (!fallback) {
-        fallback = document.createElement('div');
-        fallback.className = 'chart-fallback';
-        canvas.insertAdjacentElement('afterend', fallback);
-      }
-      canvas.hidden = true;
-      return fallback;
-    }
-
-    function chartEmpty(host) {
-      host.innerHTML = '<div class="chart-empty">No chart data for this period yet.</div>';
-    }
-
-    function renderLineFallback(canvasId, labels, series) {
-      const host = chartHost(canvasId);
-      const usable = series.filter(item => (item.values || []).some(value => Number(value) !== 0));
-      if (!labels.length || !usable.length) { chartEmpty(host); return; }
-      const width = 520, height = 190, left = 44, right = 12, top = 16, bottom = 30;
-      const values = usable.flatMap(item => item.values.map(Number).filter(Number.isFinite));
-      const max = Math.max(1, ...values), min = Math.min(0, ...values), span = max - min || 1;
-      const x = index => left + (labels.length < 2 ? (width - left - right) / 2 : index * (width - left - right) / (labels.length - 1));
-      const y = value => top + (max - Number(value || 0)) * (height - top - bottom) / span;
-      const grid = Array.from({ length: 4 }, (_, i) => {
-        const gy = top + i * (height - top - bottom) / 3;
-        const value = max - i * span / 3;
-        return `<line class="chart-grid" x1="${left}" y1="${gy}" x2="${width - right}" y2="${gy}"/><text x="${left - 7}" y="${gy + 4}" text-anchor="end">${Math.round(value).toLocaleString()}</text>`;
-      }).join('');
-      const labelStep = Math.max(1, Math.ceil(labels.length / 5));
-      const xLabels = labels.map((label, index) => index % labelStep === 0 || index === labels.length - 1 ? `<text x="${x(index)}" y="${height - 5}" text-anchor="middle">${escapeHtml(String(label).slice(5, 10) || label)}</text>` : '').join('');
-      const lines = usable.map(item => {
-        const points = item.values.map((value, index) => `${x(index)},${y(value)}`).join(' ');
-        return `<polyline points="${points}" fill="none" stroke="${item.color}" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/>`;
-      }).join('');
-      const legend = usable.map(item => `<span class="chart-legend-item"><i class="chart-legend-dot" style="background:${item.color}"></i>${escapeHtml(item.label)}</span>`).join('');
-      host.innerHTML = `<svg viewBox="0 0 ${width} ${height}" role="img" aria-label="${escapeHtml(usable.map(item => item.label).join(', '))} by date">${grid}${lines}${xLabels}</svg><div class="chart-legend">${legend}</div>`;
-    }
-
-    function renderBarFallback(canvasId, labels, values) {
-      const host = chartHost(canvasId);
-      const entries = labels.map((label, index) => ({ label, value: Number(values[index]) || 0 })).slice(-12);
-      if (!entries.some(item => item.value > 0)) { chartEmpty(host); return; }
-      const width = 520, height = 190, left = 42, right = 12, top = 16, bottom = 34;
-      const max = Math.max(1, ...entries.map(item => item.value));
-      const slot = (width - left - right) / entries.length;
-      const bars = entries.map((item, index) => {
-        const barWidth = Math.max(5, slot * .58), barHeight = Math.max(1, item.value / max * (height - top - bottom));
-        const bx = left + index * slot + (slot - barWidth) / 2, by = height - bottom - barHeight;
-        const label = String(item.label).slice(5, 10) || item.label;
-        return `<rect x="${bx}" y="${by}" width="${barWidth}" height="${barHeight}" rx="4" fill="#0284c7"><title>${escapeHtml(item.label)} · ${Math.round(item.value).toLocaleString()} MAD</title></rect>${index % Math.max(1, Math.ceil(entries.length / 6)) === 0 ? `<text x="${bx + barWidth / 2}" y="${height - 7}" text-anchor="middle">${escapeHtml(label)}</text>` : ''}`;
-      }).join('');
-      const grid = [0, 1, 2].map(i => { const gy = top + i * (height - top - bottom) / 2; return `<line class="chart-grid" x1="${left}" y1="${gy}" x2="${width - right}" y2="${gy}"/>`; }).join('');
-      host.innerHTML = `<svg viewBox="0 0 ${width} ${height}" role="img" aria-label="Payouts by date">${grid}${bars}</svg>`;
-    }
-
-    function renderDonutFallback(canvasId, labels, values) {
-      const host = chartHost(canvasId);
-      let entries = labels.map((label, index) => ({ label, value: Number(values[index]) || 0 })).filter(item => item.value > 0);
-      if (!entries.length) { chartEmpty(host); return; }
-      entries.sort((a, b) => b.value - a.value);
-      if (entries.length > 5) entries = [...entries.slice(0, 4), { label: 'Other', value: entries.slice(4).reduce((sum, item) => sum + item.value, 0) }];
-      const total = entries.reduce((sum, item) => sum + item.value, 0), radius = 64, circumference = 2 * Math.PI * radius;
-      let offset = 0;
-      const arcs = entries.map((item, index) => {
-        const length = circumference * item.value / total, visible = Math.max(0, length - 2), color = chartPalette[index % chartPalette.length];
-        const circle = `<circle cx="105" cy="105" r="${radius}" fill="none" stroke="${color}" stroke-width="25" stroke-dasharray="${visible} ${circumference - visible}" stroke-dashoffset="${-offset}" transform="rotate(-90 105 105)"><title>${escapeHtml(item.label)} · ${money(item.value)}</title></circle>`;
-        offset += length;
-        return circle;
-      }).join('');
-      const legend = entries.map((item, index) => `<span class="chart-legend-item" title="${escapeHtml(item.label)}"><i class="chart-legend-dot" style="background:${chartPalette[index % chartPalette.length]}"></i>${escapeHtml(item.label.length > 28 ? item.label.slice(0, 25) + '…' : item.label)} · ${money(item.value)}</span>`).join('');
-      host.innerHTML = `<svg viewBox="0 0 520 210" role="img" aria-label="${escapeHtml(labels.join(', '))} breakdown"><circle cx="105" cy="105" r="${radius}" fill="none" stroke="#edf2f7" stroke-width="25"/>${arcs}<text x="105" y="102" text-anchor="middle" style="font-weight:700;fill:#0f172a">${money(total)}</text><text x="105" y="122" text-anchor="middle">Total</text></svg><div class="chart-legend">${legend}</div>`;
-    }
-
-    function renderChartFallbacks(aggregates) {
-      const cash = aggregates.cashMovement || {};
-      renderLineFallback('cash-chart', cash.labels || [], [
-        { label: 'Inflows', values: cash.inflows || [], color: '#0284c7' },
-        { label: 'Outflows', values: cash.outflows || [], color: '#f97316' },
-        { label: 'Tracked cash', values: cash.cashBalance || [], color: '#4572c4' }
-      ]);
-      const expenses = aggregates.expenses || {};
-      renderDonutFallback('expense-chart', expenses.labels || [], expenses.values || []);
-      const payouts = aggregates.payouts || {};
-      renderBarFallback('payout-chart', payouts.labels || [], payouts.values || []);
-      const currencies = aggregates.currencies || {};
-      renderDonutFallback('currency-chart', currencies.labels || [], currencies.values || []);
-      const ads = aggregates.ads || {};
-      renderLineFallback('ads-chart', ads.labels || [], [{ label: 'Ad spend', values: ads.values || [], color: '#f97316' }]);
-    }
-
-    function renderCharts(aggregates) {
-      const cash = aggregates.cashMovement || { labels: [], inflows: [], outflows: [] };
-      const expenses = aggregates.expenses || { labels: [], values: [] };
-      const payouts = aggregates.payouts || { labels: [], values: [] };
-      const currencies = aggregates.currencies || { labels: [], values: [] };
-      const ads = aggregates.ads || { labels: [], values: [] };
-      if (typeof Chart === 'undefined') { renderChartFallbacks(aggregates); return; }
-      document.querySelectorAll('.chart-fallback').forEach(fallback => fallback.remove());
-      document.querySelectorAll('.dashboard-grid canvas').forEach(canvas => { canvas.hidden = false; });
-      Object.values(charts).forEach(chart => chart.destroy());
-      try {
-      charts.cash = new Chart(document.getElementById('cash-chart'), {
-        type: 'line', data: { labels: cash.labels, datasets: [
-          { label: 'Inflows', data: cash.inflows, borderColor: '#0ea5e9', backgroundColor: 'rgba(14,165,233,.12)', fill: true, tension: .35 },
-          { label: 'Outflows', data: cash.outflows, borderColor: '#f97316', backgroundColor: 'rgba(249,115,22,.08)', fill: true, tension: .35 },
-          { label: 'Tracked cash', data: cash.cashBalance || [], borderColor: '#7967a8', borderDash: [5, 4], fill: false, tension: .35 }
-        ] }, options: { responsive: true, maintainAspectRatio: false, plugins: { legend: { position: 'bottom' } } }
-      });
-      charts.expenses = new Chart(document.getElementById('expense-chart'), {
-        type: 'doughnut', data: { labels: expenses.labels, datasets: [{ data: expenses.values, backgroundColor: ['#0ea5e9', '#38bdf8', '#4572c4', '#0f766e', '#f97316'] }] },
-        options: { responsive: true, maintainAspectRatio: false, plugins: { legend: { position: 'bottom' } } }
-      });
-      charts.payouts = new Chart(document.getElementById('payout-chart'), {
-        type: 'bar', data: { labels: payouts.labels, datasets: [{ label: 'Payouts MAD', data: payouts.values, backgroundColor: '#0ea5e9', borderRadius: 5 }] },
-        options: { responsive: true, maintainAspectRatio: false, plugins: { legend: { display: false } } }
-      });
-      charts.currencies = new Chart(document.getElementById('currency-chart'), {
-        type: 'doughnut', data: { labels: currencies.labels, datasets: [{ data: currencies.values, backgroundColor: ['#0ea5e9', '#38bdf8', '#4572c4', '#f97316'] }] },
-        options: { responsive: true, maintainAspectRatio: false, plugins: { legend: { position: 'bottom' } } }
-      });
-      charts.ads = new Chart(document.getElementById('ads-chart'), {
-        type: 'line', data: { labels: ads.labels, datasets: [{ label: 'Ads MAD', data: ads.values, borderColor: '#f97316', backgroundColor: 'rgba(249,115,22,.14)', fill: true, tension: .35 }] },
-        options: { responsive: true, maintainAspectRatio: false, plugins: { legend: { position: 'bottom' } } }
-      });
-      } catch (error) {
-        Object.values(charts).forEach(chart => { try { chart.destroy(); } catch (_) {} });
-        Object.keys(charts).forEach(key => delete charts[key]);
-        renderChartFallbacks(aggregates);
-      }
-    }
-
     document.getElementById('refresh-button').addEventListener('click', () => load('Dashboard refreshed.'));
+    document.getElementById('fetch-rates-button').addEventListener('click', function() {
+      const button = this;
+      button.disabled = true;
+      setStatus('Fetching exchange rates…');
+      google.script.run.withSuccessHandler(function() { load('Exchange rates refreshed.'); })
+        .withFailureHandler(function(error) { button.disabled = false; setStatus(`Exchange rates could not be refreshed: ${error.message || error}`); })
+        .fetchStorePilotExchangeRates();
+    });
     document.getElementById('store-select').addEventListener('change', () => load());
     document.getElementById('month-select').addEventListener('change', () => load());
     document.getElementById('setup-button').addEventListener('click', function() {
@@ -482,34 +545,6 @@
       }).setupStorePilot();
     });
 
-    document.getElementById('demo-button').addEventListener('click', function() {
-      const button = this;
-      button.disabled = true;
-      setStatus('Loading five-account demo data…');
-      google.script.run.withSuccessHandler(function(result) {
-        load(result && result.alreadySeeded
-          ? 'Demo data is already loaded. The dashboard has been refreshed.'
-          : 'Demo data added. Existing records were kept.');
-      }).withFailureHandler(function(error) {
-        button.disabled = false;
-        setStatus(`Demo data was not loaded: ${error.message || error}`);
-      }).fillStorePilotDemoData();
-    });
-
-    document.getElementById('erase-demo-button').addEventListener('click', function() {
-      if (!window.confirm('Erase only rows created by StorePilot demo data? Your other records will be kept.')) return;
-      const button = this;
-      button.disabled = true;
-      setStatus('Erasing demo data…');
-      google.script.run.withSuccessHandler(function(result) {
-        const retained = result.retainedDemoStores ? ` ${result.retainedDemoStores} demo store(s) were kept because they still contain your records.` : '';
-        load(`Removed ${result.deletedRows} demo rows.${retained}`);
-      }).withFailureHandler(function(error) {
-        button.disabled = false;
-        setStatus(`Demo data could not be erased: ${error.message || error}`);
-      }).eraseStorePilotDemoData();
-    });
-
     document.getElementById('store-form').addEventListener('submit', function(event) {
       event.preventDefault();
       const form = new FormData(event.target);
@@ -525,123 +560,278 @@
       }).saveStorePilotStore(store);
     });
 
-    document.getElementById('transaction-form').addEventListener('submit', function(event) {
-      event.preventDefault();
-      const form = new FormData(event.target);
-      const transaction = Object.fromEntries(form.entries());
-      transaction.amount = Number(transaction.amount);
-      transaction.rateToMad = transaction.rateToMad ? Number(transaction.rateToMad) : null;
-      transaction.actualMadAmount = transaction.actualMadAmount ? Number(transaction.actualMadAmount) : null;
-      setStatus('Saving transaction…');
-      google.script.run.withSuccessHandler(function() {
-        event.target.reset();
-        closeModal();
-        setStatus('Transaction saved.');
-        load();
-      }).withFailureHandler(function(error) {
-        setStatus(`Transaction could not be saved: ${error.message || error}`);
-      }).saveStorePilotTransaction(transaction);
-    });
-
-    document.querySelector('#transaction-form select[name="currency"]').addEventListener('change', function() {
-      document.querySelector('#transaction-form input[name="rateToMad"]').value = '';
-    });
-
-    function setOperationRate(form) {
-      const input = form.querySelector('input[name="rateToMad"]');
-      if (input) {
-        input.value = '';
-        input.placeholder = 'Live rate fetched when saved';
-      }
-    }
-
-    document.querySelectorAll('input[name="rateToMad"]').forEach(input => {
-      input.value = '';
-      input.placeholder = 'Live rate fetched when saved';
-    });
-
-    document.querySelectorAll('#payout-form, #ads-form').forEach(form => {
-      form.querySelector('select[name="currency"]').addEventListener('change', event => setOperationRate(form, event.target.value));
-      form.addEventListener('submit', function(event) {
-        event.preventDefault();
-        const payload = Object.fromEntries(new FormData(form).entries());
-        ['amount', 'rateToMad', 'grossAmount', 'fees', 'adjustments'].forEach(key => {
-          if (payload[key] !== undefined && payload[key] !== '') payload[key] = Number(payload[key]);
-        });
-        const method = form.id === 'payout-form' ? 'saveStorePilotPayout' : 'saveStorePilotAdSpend';
-        setStatus('Saving record…');
-        google.script.run.withSuccessHandler(function() {
-          form.reset();
-          closeModal();
-          setStatus('Record saved.');
-          load();
-        }).withFailureHandler(function(error) {
-          setStatus(`Record could not be saved: ${error.message || error}`);
-        })[method](payload);
-      });
-    });
-
-    document.querySelectorAll('#subscription-form, #debt-form').forEach(form => {
-      form.querySelector('select[name="currency"]').addEventListener('change', event => setOperationRate(form, event.target.value));
-      form.addEventListener('submit', function(event) {
-        event.preventDefault();
-        const payload = Object.fromEntries(new FormData(form).entries());
-        ['amount', 'rateToMad', 'originalAmount', 'reminderLeadDays'].forEach(key => {
-          if (payload[key] !== undefined && payload[key] !== '') payload[key] = Number(payload[key]);
-        });
-        const method = form.id === 'subscription-form' ? 'saveStorePilotSubscription' : 'saveStorePilotDebt';
-        setStatus('Saving obligation…');
-        google.script.run.withSuccessHandler(function() {
-          form.reset();
-          closeModal();
-          setStatus('Obligation saved.');
-          load();
-        }).withFailureHandler(function(error) {
-          setStatus(`Obligation could not be saved: ${error.message || error}`);
-        })[method](payload);
-      });
-    });
-
-    document.querySelector('#subscription-form select[name="storeId"]').addEventListener('change', function(event) {
-      document.querySelector('#subscription-form select[name="scope"]').value = event.target.value ? 'store' : 'global';
-    });
-
-    document.querySelector('#debt-payment-form select[name="currency"]').addEventListener('change', function(event) {
-      setOperationRate(document.getElementById('debt-payment-form'), event.target.value);
-    });
-    document.getElementById('debt-payment-form').addEventListener('submit', function(event) {
+    document.getElementById('payout-account-form').addEventListener('submit', function(event) {
       event.preventDefault();
       const form = event.target;
-      const payment = Object.fromEntries(new FormData(form).entries());
-      payment.amount = Number(payment.amount);
-      payment.rateToMad = payment.rateToMad ? Number(payment.rateToMad) : null;
-      setStatus('Saving debt payment…');
+      const account = Object.fromEntries(new FormData(form).entries());
+      account.durationDays = Number(account.durationDays);
+      setStatus('Saving linked payout account…');
+      google.script.run.withSuccessHandler(function() { form.reset(); closeModal(); load('Payout account saved.'); })
+        .withFailureHandler(function(error) { setStatus(`Payout account could not be saved: ${error.message || error}`); })
+        .saveStorePilotPayoutAccount(account);
+    });
+    document.getElementById('sale-form').addEventListener('submit', function(event) {
+      event.preventDefault();
+      const form = event.target;
+      const sale = Object.fromEntries(new FormData(form).entries());
+      sale.amountUsd = Number(sale.amountUsd);
+      setStatus('Saving sale and payout date…');
+      google.script.run.withSuccessHandler(function(result) { form.reset(); closeModal(); load(`Sale saved. Expected payout: ${result.expectedDate}.`); })
+        .withFailureHandler(function(error) { setStatus(`Sale could not be saved: ${error.message || error}`); })
+        .saveStorePilotSale(sale);
+    });
+    document.getElementById('expense-form').addEventListener('submit', function(event) {
+      event.preventDefault();
+      const form = event.target;
+      const expense = Object.fromEntries(new FormData(form).entries());
+      expense.amountUsd = Number(expense.amountUsd);
+      setStatus('Saving USD expense…');
+      google.script.run.withSuccessHandler(function() { form.reset(); document.getElementById('expense-frequency-wrap').hidden = true; closeModal(); load('USD expense saved.'); })
+        .withFailureHandler(function(error) { setStatus(`Expense could not be saved: ${error.message || error}`); })
+        .saveStorePilotUsdExpense(expense);
+    });
+    document.querySelector('#expense-form select[name="category"]').addEventListener('change', function() {
+      const recurring = this.value === 'Store subscription';
+      document.getElementById('expense-frequency-wrap').hidden = !recurring;
+    });
+    document.querySelector('#sale-form select[name="storeId"]').addEventListener('change', function() {
+      document.querySelector('#sale-form select[name="accountId"]').value = '';
+      document.querySelector('#sale-form select[name="productId"]').value = '';
+      load();
+    });
+    function updateSaleAmountFromCatalog() {
+      const form = document.getElementById('sale-form');
+      const option = form.elements.productId.options[form.elements.productId.selectedIndex];
+      const unitPrice = Number(option && option.dataset.price || 0);
+      const quantity = Number(form.elements.quantity.value || 0);
+      if (unitPrice > 0 && quantity > 0) form.elements.amountUsd.value = (unitPrice * quantity).toFixed(2);
+    }
+    document.querySelector('#sale-form select[name="productId"]').addEventListener('change', updateSaleAmountFromCatalog);
+    document.querySelector('#sale-form input[name="quantity"]').addEventListener('input', updateSaleAmountFromCatalog);
+    document.getElementById('catalog-store-filter').addEventListener('change', () => load());
+    ['store-search', 'catalog-search'].forEach(id => document.getElementById(id).addEventListener('input', applyInventoryFilters));
+    ['store-country-filter', 'catalog-status-filter'].forEach(id => document.getElementById(id).addEventListener('change', applyInventoryFilters));
+    ['report-from', 'report-to', 'report-store-select'].forEach(id => document.getElementById(id).addEventListener('change', () => { if (latestDashboardData) render(latestDashboardData); }));
+    document.getElementById('report-export-form').addEventListener('submit', function(event) {
+      event.preventDefault();
+      const form = event.currentTarget;
+      if (!latestDashboardData) { setStatus('Wait for report data to load before exporting.'); return; }
+      const from = form.elements.from.value;
+      const to = form.elements.to.value;
+      if (from && to && from > to) { setStatus('Report start date must be before the end date.'); return; }
+      document.getElementById('report-from').value = from;
+      document.getElementById('report-to').value = to;
+      document.getElementById('report-store-select').value = form.elements.storeId.value;
+      if (latestDashboardData) render(latestDashboardData);
+      const storeId = form.elements.storeId.value;
+      const valid = item => (storeId === 'all' || item.storeId === storeId) && (!from || String(item.date || item.saleDate || item.payoutDate).slice(0, 10) >= from) && (!to || String(item.date || item.saleDate || item.payoutDate).slice(0, 10) <= to);
+      const storesById = Object.fromEntries(latestStores.map(store => [store.storeId, store.storeName]));
+      const rows = (latestDashboardData.payoutSchedule || []).filter(valid).map(item => [item.saleDate, storesById[item.storeId] || '', `Sale: ${item.productName}`, 'USD', item.amountUsd, '', item.status || 'Waiting'])
+        .concat((latestDashboardData.payouts || []).filter(valid).map(item => [item.payoutDate, storesById[item.storeId] || '', 'Payout received', item.currency, item.netAmount, item.madAmount, item.status || 'Received']))
+        .concat((latestDashboardData.storeExpenses || []).filter(valid).map(item => [item.date, storesById[item.storeId] || '', `Expense: ${item.category}`, 'USD', -Number(item.amountUsd || 0), '', item.frequency || 'One time']))
+        .sort((a, b) => String(b[0]).localeCompare(String(a[0])));
+      closeModal();
+      if (form.elements.format.value === 'pdf') { window.print(); return; }
+      const csvValue = value => {
+        let text = String(value ?? '');
+        if (/^[=+@]/.test(text)) text = `'${text}`;
+        return `"${text.replace(/"/g, '""')}"`;
+      };
+      const csv = [['Date', 'Store', 'Record', 'Currency', 'Amount', 'MAD value', 'Status'], ...rows].map(row => row.map(csvValue).join(',')).join('\r\n');
+      const blob = new Blob([csv], { type:'text/csv;charset=utf-8' });
+      const url = URL.createObjectURL(blob);
+      const anchor = document.createElement('a');
+      anchor.href = url; anchor.download = `storepilot-report-${from || 'all'}-${to || 'all'}.csv`;
+      document.body.appendChild(anchor); anchor.click(); anchor.remove(); URL.revokeObjectURL(url);
+      setStatus('Report exported.');
+    });
+    document.getElementById('store-rows').addEventListener('click', function(event) {
+      const button = event.target.closest('[data-store-status]');
+      if (!button) return;
+      button.disabled = true;
+      google.script.run.withSuccessHandler(function() { load('Store status updated.'); })
+        .withFailureHandler(function(error) { button.disabled = false; setStatus(`Store status could not be updated: ${error.message || error}`); })
+        .setStorePilotStoreStatus(button.dataset.storeStatus, button.dataset.nextStatus);
+    });
+    document.getElementById('event-alert-list').addEventListener('click', function(event) {
+      const button = event.target.closest('[data-confirm-schedule]');
+      if (!button) return;
+      button.disabled = true;
+      setStatus('Saving store status confirmation…');
+      google.script.run.withSuccessHandler(function() { load('Store status confirmed.'); })
+        .withFailureHandler(function(error) { button.disabled = false; setStatus(`Store status could not be confirmed: ${error.message || error}`); })
+        .confirmStorePilotPayoutStoreStatus(button.dataset.confirmSchedule, button.dataset.storeStatusValue);
+    });
+    document.getElementById('schedule-rows').addEventListener('click', function(event) {
+      const button = event.target.closest('[data-confirm-schedule]');
+      if (!button) return;
+      button.disabled = true;
+      setStatus('Saving store status confirmation…');
+      google.script.run.withSuccessHandler(function() { load('Store status confirmed.'); })
+        .withFailureHandler(function(error) { button.disabled = false; setStatus(`Store status could not be confirmed: ${error.message || error}`); })
+        .confirmStorePilotPayoutStoreStatus(button.dataset.confirmSchedule, button.dataset.storeStatusValue);
+    });
+
+    function payoutCurrencyForAccount(account) {
+      return account.country === 'UK' ? 'GBP' : (account.country === 'Australia' ? 'AUD' : 'CAD');
+    }
+
+    function updatePayoutPreview() {
+      const form = document.getElementById('payout-form');
+      const mode = form.querySelector('input[name="sourceMode"]:checked').value;
+      const rate = Number(form.elements.rateToMad.value || 0);
+      let amount = Number(form.elements.grossAmount.value || 0);
+      if (mode === 'single_sale' || mode === 'multiple_sales') {
+        const selectedIds = [...document.querySelectorAll('#payout-sale-options input[name="scheduleIds"]:checked')].map(input => input.value);
+        const sourceUsd = latestPayoutSchedule.filter(item => selectedIds.includes(String(item.scheduleId))).reduce((sum, item) => sum + Number(item.amountUsd || 0), 0);
+        const usdRate = Number(form.elements.sourceUsdRateToMad.value || 0);
+        amount = sourceUsd > 0 && usdRate > 0 && rate > 0 ? sourceUsd * usdRate / rate : 0;
+        form.elements.grossAmount.value = amount > 0 ? amount.toFixed(2) : '';
+      }
+      document.getElementById('payout-mad-preview').textContent = amount > 0 && rate > 0
+        ? `Estimated payout: ${(amount * rate).toLocaleString('en-MA', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} MAD`
+        : (mode === 'amount' ? 'Enter an amount to see the MAD estimate.' : 'Select due sales to calculate the payout amount.');
+    }
+
+    function updatePayoutSourceMode() {
+      const form = document.getElementById('payout-form');
+      const mode = form.querySelector('input[name="sourceMode"]:checked').value;
+      const salesMode = mode !== 'amount';
+      document.getElementById('payout-sales-picker').hidden = !salesMode;
+      form.elements.grossAmount.readOnly = salesMode;
+      form.elements.grossAmount.placeholder = salesMode ? 'Calculated from selected sales' : 'Amount in payout currency';
+      if (mode === 'single_sale') {
+        const checked = [...document.querySelectorAll('#payout-sale-options input[name="scheduleIds"]:checked')];
+        checked.slice(1).forEach(input => { input.checked = false; });
+      }
+      updatePayoutPreview();
+    }
+
+    function renderPayoutSaleOptions() {
+      const form = document.getElementById('payout-form');
+      const accountId = form.elements.accountId.value;
+      const today = new Date();
+      const todayKey = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, '0')}-${String(today.getDate()).padStart(2, '0')}`;
+      const dueSales = latestPayoutSchedule.filter(item => item.accountId === accountId && item.status !== 'received' && item.storeStatusConfirmed === true && String(item.expectedDate).slice(0, 10) <= todayKey);
+      document.getElementById('payout-sale-options').innerHTML = dueSales.length
+        ? dueSales.map(item => `<label class="payout-sale-option"><input type="checkbox" name="scheduleIds" value="${escapeHtml(item.scheduleId)}"><span>${escapeHtml(item.productName)} · ${escapeHtml(item.amountUsd)} USD · due ${escapeHtml(String(item.expectedDate).slice(0, 10))}</span></label>`).join('')
+        : '<span class="status">No confirmed due sales. Confirm the store status from Dashboard or Payouts first.</span>';
+      const singleMode = form.querySelector('input[name="sourceMode"][value="single_sale"]');
+      const multipleMode = form.querySelector('input[name="sourceMode"][value="multiple_sales"]');
+      singleMode.disabled = dueSales.length < 1;
+      multipleMode.disabled = dueSales.length < 2;
+      if ((form.querySelector('input[name="sourceMode"]:checked').value === 'single_sale' && !dueSales.length) || (form.querySelector('input[name="sourceMode"]:checked').value === 'multiple_sales' && dueSales.length < 2)) {
+        form.querySelector('input[name="sourceMode"][value="amount"]').checked = true;
+      }
+      updatePayoutSourceMode();
+    }
+
+    function loadPayoutRateQuote() {
+      const form = document.getElementById('payout-form');
+      const account = latestPayoutAccounts.find(item => item.accountId === form.elements.accountId.value);
+      const rateInput = form.elements.rateToMad;
+      const modeInput = form.elements.rateMode;
+      const currencyLabel = document.getElementById('payout-currency-label');
+      const rateSource = document.getElementById('payout-rate-source');
+      if (!account) {
+        form.elements.storeId.value = '';
+        currencyLabel.textContent = 'Choose an account';
+        currencyLabel.dataset.currency = '';
+        rateSource.textContent = 'The live rate will appear here.';
+        rateInput.value = '';
+        form.elements.sourceUsdRateToMad.value = '';
+        renderPayoutSaleOptions();
+        updatePayoutPreview();
+        return;
+      }
+      const currency = payoutCurrencyForAccount(account);
+      form.elements.storeId.value = account.storeId;
+      currencyLabel.textContent = `Payout currency: ${currency}`;
+      currencyLabel.dataset.currency = currency;
+      rateSource.textContent = 'Loading current rate…';
+      rateInput.value = '';
+      modeInput.value = 'automatic';
+      renderPayoutSaleOptions();
+      updatePayoutPreview();
+      google.script.run.withSuccessHandler(function(quote) {
+        if (form.elements.accountId.value !== account.accountId) return;
+        if (modeInput.value === 'manual') return;
+        rateInput.value = Number(quote.rateToMad).toFixed(6);
+        modeInput.value = 'automatic';
+        rateSource.textContent = `Automatic rate · ${quote.rateDate} · ${quote.source}`;
+        updatePayoutPreview();
+      }).withFailureHandler(function(error) {
+        if (form.elements.accountId.value !== account.accountId) return;
+        rateSource.textContent = 'Live rate unavailable. Enter a rate manually to continue.';
+        setStatus(`Live exchange rate unavailable: ${error.message || error}`);
+      }).getStorePilotLiveExchangeRate(currency);
+      google.script.run.withSuccessHandler(function(quote) {
+        if (form.elements.accountId.value !== account.accountId) return;
+        form.elements.sourceUsdRateToMad.value = Number(quote.rateToMad);
+        updatePayoutPreview();
+      }).withFailureHandler(function() {
+        form.elements.sourceUsdRateToMad.value = '';
+        updatePayoutPreview();
+      }).getStorePilotLiveExchangeRate('USD');
+    }
+
+    document.querySelector('#payout-form').addEventListener('submit', function(event) {
+      event.preventDefault();
+      const form = event.currentTarget;
+      const payload = Object.fromEntries(new FormData(form).entries());
+      if (payload.sourceMode !== 'amount') {
+        const selectedCount = form.querySelectorAll('#payout-sale-options input[name="scheduleIds"]:checked').length;
+        if (payload.sourceMode === 'single_sale' && selectedCount !== 1) { setStatus('Choose one due sale for this payout.'); return; }
+        if (payload.sourceMode === 'multiple_sales' && selectedCount < 2) { setStatus('Choose at least two due sales, or switch to Enter amount.'); return; }
+      }
+      ['rateToMad', 'grossAmount', 'sourceUsdRateToMad'].forEach(key => {
+        if (payload[key] !== undefined && payload[key] !== '') payload[key] = Number(payload[key]);
+      });
+      payload.scheduleIds = [...form.querySelectorAll('#payout-sale-options input[name="scheduleIds"]:checked')].map(input => input.value);
+      setStatus('Saving payout…');
+      google.script.run.withSuccessHandler(function() {
+        form.reset();
+        updatePayoutSourceMode();
+        renderPayoutSaleOptions();
+        closeModal();
+        setStatus('Payout saved.');
+        load();
+      }).withFailureHandler(function(error) {
+        setStatus(`Payout could not be saved: ${error.message || error}`);
+      }).saveStorePilotPayout(payload);
+    });
+    document.querySelector('#payout-form select[name="accountId"]').addEventListener('change', loadPayoutRateQuote);
+    document.querySelectorAll('#payout-form input[name="sourceMode"]').forEach(input => input.addEventListener('change', function() {
+      if (this.value === 'amount') document.querySelector('#payout-form input[name="grossAmount"]').value = '';
+      updatePayoutSourceMode();
+    }));
+    document.getElementById('payout-sale-options').addEventListener('change', function(event) {
+      const mode = document.querySelector('#payout-form input[name="sourceMode"]:checked').value;
+      if (mode === 'single_sale' && event.target.checked) {
+        this.querySelectorAll('input[name="scheduleIds"]').forEach(input => { if (input !== event.target) input.checked = false; });
+      }
+      updatePayoutPreview();
+    });
+    document.querySelector('#payout-form input[name="grossAmount"]').addEventListener('input', updatePayoutPreview);
+    document.querySelector('#payout-form input[name="rateToMad"]').addEventListener('input', function() {
+      document.querySelector('#payout-form input[name="rateMode"]').value = 'manual';
+      document.getElementById('payout-rate-source').textContent = 'Manual rate';
+      updatePayoutPreview();
+    });
+
+    document.getElementById('catalog-product-form').addEventListener('submit', function(event) {
+      event.preventDefault();
+      const form = event.target;
+      const payload = Object.fromEntries(new FormData(form).entries());
+      payload.salePriceUsd = Number(payload.salePriceUsd);
+      setStatus('Adding product…');
       google.script.run.withSuccessHandler(function() {
         form.reset();
         closeModal();
-        setStatus('Debt payment saved and balance updated.');
-        load();
+        load('Product added to the store catalog.');
       }).withFailureHandler(function(error) {
-        setStatus(`Debt payment could not be saved: ${error.message || error}`);
-      }).saveStorePilotDebtPayment(payment);
-    });
-
-    document.querySelector('#product-form select[name="currency"]').addEventListener('change', event => setOperationRate(document.getElementById('product-form'), event.target.value));
-    document.getElementById('product-form').addEventListener('submit', function(event) {
-      event.preventDefault();
-      const payload = Object.fromEntries(new FormData(event.target).entries());
-      ['quantity', 'unitPrice', 'rateToMad'].forEach(key => {
-        if (payload[key] !== undefined && payload[key] !== '') payload[key] = Number(payload[key]);
-      });
-      setStatus('Saving product cost…');
-      google.script.run.withSuccessHandler(function() {
-        event.target.reset();
-        closeModal();
-        setStatus('Product cost saved.');
-        load();
-      }).withFailureHandler(function(error) {
-        setStatus(`Product cost could not be saved: ${error.message || error}`);
-      }).saveStorePilotProductPurchase(payload);
+        setStatus(`Product could not be added: ${error.message || error}`);
+      }).saveStorePilotCatalogProduct(payload);
     });
 
     installTableSearches();

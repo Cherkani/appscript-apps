@@ -2,9 +2,167 @@ function getStorePilotPayouts() {
   return storePilotObjectsFromSheet_(storePilotSheet_('6_payouts'));
 }
 
+function getStorePilotPayoutAccounts() {
+  return storePilotObjectsFromSheet_(storePilotSheet_('14_payout_accounts'));
+}
+
+function getStorePilotPayoutSchedule() {
+  return storePilotObjectsFromSheet_(storePilotSheet_('15_payout_schedule'))
+    .sort(function(a, b) { return String(a.expectedDate).localeCompare(String(b.expectedDate)); });
+}
+
+function getStorePilotProductCatalog() {
+  return storePilotObjectsFromSheet_(storePilotSheet_('17_product_catalog')).filter(function(item) { return item.active !== false; });
+}
+
+function saveStorePilotCatalogProduct(product) {
+  if (!product || !product.storeId || !String(product.productName || '').trim()) throw new Error('Store and product name are required.');
+  var price = Number(product.salePriceUsd);
+  if (!isFinite(price) || price <= 0) throw new Error('Sale price must be positive USD.');
+  var normalized = {
+    productId: 'catalog-' + Utilities.getUuid().slice(0, 10),
+    storeId: product.storeId,
+    productName: String(product.productName).trim(),
+    sku: String(product.sku || '').trim(),
+    salePriceUsd: price,
+    active: true,
+    createdAt: new Date()
+  };
+  storePilotAppendObject_('17_product_catalog', normalized);
+  return normalized;
+}
+
+function saveStorePilotPayoutAccount(account) {
+  if (!account || !account.storeId || !String(account.accountName || '').trim() || !String(account.iban || '').trim()) throw new Error('Store, account name, and IBAN are required.');
+  if (['UK', 'Canada', 'Australia'].indexOf(account.country) === -1) throw new Error('Choose UK, Canada, or Australia.');
+  var days = Number(account.durationDays);
+  if ([2, 3, 5, 7].indexOf(days) === -1) throw new Error('Payout duration must be 2, 3, 5, or 7 business days.');
+  var id = 'acct-' + Utilities.getUuid().slice(0, 10);
+  var email = String(account.email || '').trim();
+  var password = String(account.password || '');
+  storePilotAppendObject_('14_payout_accounts', {accountId:id, storeId:account.storeId, accountName:String(account.accountName).trim(), country:account.country, iban:String(account.iban).trim(), durationDays:days, email:email, active:true});
+  // Keep the secret server-side and never return it in dashboard data or store it in the spreadsheet.
+  if (password) PropertiesService.getScriptProperties().setProperty('STOREPILOT_PAYOUT_SECRET_' + id, password);
+  storePilotInvalidateDashboardCache_();
+  return {accountId:id};
+}
+
+function storePilotAddBusinessDays_(dateText, days) {
+  var date = new Date(String(dateText).slice(0, 10) + 'T12:00:00');
+  var added = 0;
+  while (added < days) {
+    date.setDate(date.getDate() + 1);
+    if (date.getDay() !== 0 && date.getDay() !== 6) added++;
+  }
+  return Utilities.formatDate(date, Session.getScriptTimeZone(), 'yyyy-MM-dd');
+}
+
+function saveStorePilotSale(sale) {
+  if (!sale || !sale.storeId || !sale.accountId) throw new Error('Store and payout account are required.');
+  var catalogProduct = null;
+  var quantity = Number(sale.quantity || 1);
+  if (!isFinite(quantity) || quantity <= 0) throw new Error('Quantity must be positive.');
+  if (sale.productId) {
+    catalogProduct = getStorePilotProductCatalog().filter(function(item) { return item.productId === sale.productId && item.storeId === sale.storeId; })[0];
+    if (!catalogProduct) throw new Error('Choose a product from this store.');
+  }
+  var productName = String((catalogProduct && catalogProduct.productName) || sale.productName || '').trim();
+  if (!productName) throw new Error('Product name is required.');
+  var unitPriceUsd = catalogProduct ? Number(catalogProduct.salePriceUsd) : 0;
+  var amount = Number(sale.amountUsd || (unitPriceUsd * quantity));
+  if (!isFinite(amount) || amount <= 0) throw new Error('Sale amount must be positive USD.');
+  var account = getStorePilotPayoutAccounts().filter(function(row) { return row.accountId === sale.accountId && row.storeId === sale.storeId && row.active; })[0];
+  if (!account) throw new Error('Choose an active payout account linked to this store.');
+  var saleDate = sale.saleDate || Utilities.formatDate(new Date(), Session.getScriptTimeZone(), 'yyyy-MM-dd');
+  var normalized = {scheduleId:'sale-' + Utilities.getUuid().slice(0, 10), storeId:sale.storeId, accountId:account.accountId, saleDate:saleDate, productName:productName, amountUsd:amount, expectedDate:storePilotAddBusinessDays_(saleDate, Number(account.durationDays)), status:'waiting', createdAt:new Date(), storeStatusConfirmed:false, productId:catalogProduct ? catalogProduct.productId : '', quantity:quantity, unitPriceUsd:unitPriceUsd};
+  storePilotAppendObject_('15_payout_schedule', normalized);
+  saveStorePilotTransaction({storeId:sale.storeId, type:'sale', direction:'inflow', amount:amount, currency:'USD', date:saleDate, note:normalized.productName});
+  storePilotInvalidateDashboardCache_();
+  return normalized;
+}
+
+function saveStorePilotUsdExpense(expense) {
+  if (!expense || !expense.storeId || ['Ads','Store subscription'].indexOf(expense.category) === -1) throw new Error('Select a store and Ads or Store subscription.');
+  var amount = Number(expense.amountUsd);
+  if (!isFinite(amount) || amount <= 0) throw new Error('Expense must be positive USD.');
+  var row = {expenseId:'exp-' + Utilities.getUuid().slice(0, 10), storeId:expense.storeId, date:expense.date || Utilities.formatDate(new Date(), Session.getScriptTimeZone(), 'yyyy-MM-dd'), category:expense.category, amountUsd:amount, frequency:expense.category === 'Store subscription' ? (expense.frequency || 'monthly') : 'once', description:String(expense.description || '').trim()};
+  storePilotAppendObject_('16_store_expenses', row);
+  saveStorePilotTransaction({storeId:row.storeId, type:'expense', direction:'outflow', amount:amount, currency:'USD', date:row.date, note:row.category + (row.description ? ': ' + row.description : '')});
+  storePilotInvalidateDashboardCache_();
+  return row;
+}
+
+function setStorePilotStoreStatus(storeId, status) {
+  if (['open', 'closed'].indexOf(status) === -1) throw new Error('Store status must be open or closed.');
+  var sheet = storePilotSheet_('1_stores');
+  var headers = storePilotHeaders_(sheet);
+  var idCol = headers.indexOf('storeId') + 1;
+  var statusCol = headers.indexOf('storeStatus') + 1;
+  if (!idCol || !statusCol) throw new Error('Run schema migration first.');
+  if (sheet.getLastRow() < 2) throw new Error('Store not found.');
+  var values = sheet.getRange(2, idCol, sheet.getLastRow() - 1, 1).getValues();
+  for (var i = 0; i < values.length; i++) if (String(values[i][0]) === String(storeId)) { sheet.getRange(i + 2, statusCol).setValue(status); storePilotInvalidateDashboardCache_(); return true; }
+  throw new Error('Store not found.');
+}
+
+function confirmStorePilotPayoutStoreStatus(scheduleId, status) {
+  if (['open', 'closed'].indexOf(status) === -1) throw new Error('Choose open or closed.');
+  var item = getStorePilotPayoutSchedule().filter(function(row) { return row.scheduleId === scheduleId; })[0];
+  if (!item) throw new Error('Payout schedule entry not found.');
+  var today = Utilities.formatDate(new Date(), Session.getScriptTimeZone(), 'yyyy-MM-dd');
+  if (String(item.expectedDate).slice(0, 10) > today) throw new Error('Store status can be confirmed on or after the payout due date.');
+  setStorePilotStoreStatus(item.storeId, status);
+  storePilotUpdateById_('15_payout_schedule', 'scheduleId', scheduleId, {storeStatusConfirmed:true});
+  storePilotInvalidateDashboardCache_();
+  return true;
+}
+
 function saveStorePilotPayout(payout) {
   if (!payout || !payout.storeId) throw new Error('Store is required.');
+  var linkedAccount = null;
+  if (payout.accountId) {
+    linkedAccount = getStorePilotPayoutAccounts().filter(function(row) { return row.accountId === payout.accountId && row.storeId === payout.storeId && row.active; })[0];
+    if (!linkedAccount) throw new Error('Choose an active payout account linked to this store.');
+    var accountCurrency = linkedAccount.country === 'UK' ? 'GBP' : (linkedAccount.country === 'Australia' ? 'AUD' : 'CAD');
+    payout.currency = accountCurrency;
+  }
+  var sourceMode = payout.sourceMode || 'amount';
+  if (['amount', 'single_sale', 'multiple_sales'].indexOf(sourceMode) === -1) throw new Error('Choose amount, one sale, or multiple sales.');
+  var selectedSales = [];
+  var selectedSaleIds = [];
+  var sourceUsdAmount = 0;
+  var sourceUsdRateToMad = '';
+  if (sourceMode === 'single_sale' || sourceMode === 'multiple_sales') {
+    if (!linkedAccount) throw new Error('Choose the linked payout account first.');
+    var requestedIds = Array.isArray(payout.scheduleIds) ? payout.scheduleIds.map(String) : [];
+    requestedIds = requestedIds.filter(function(id, index) { return requestedIds.indexOf(id) === index; });
+    if (sourceMode === 'single_sale' && requestedIds.length !== 1) throw new Error('Choose exactly one due sale.');
+    if (sourceMode === 'multiple_sales' && requestedIds.length < 2) throw new Error('Choose at least two due sales, or use direct amount.');
+    var payoutDate = payout.payoutDate || Utilities.formatDate(new Date(), Session.getScriptTimeZone(), 'yyyy-MM-dd');
+    var allSales = getStorePilotPayoutSchedule();
+    requestedIds.forEach(function(id) {
+      var sale = allSales.filter(function(item) { return String(item.scheduleId) === id; })[0];
+      if (!sale || sale.storeId !== payout.storeId || sale.accountId !== payout.accountId || sale.status === 'received') throw new Error('One selected sale is no longer available for this payout.');
+      if (String(sale.expectedDate).slice(0, 10) > payoutDate) throw new Error('Selected sales have not reached their payout date yet.');
+      if (sale.storeStatusConfirmed !== true) throw new Error('Confirm whether the store is open or closed before recording this sale payout.');
+      selectedSales.push(sale);
+      selectedSaleIds.push(id);
+      sourceUsdAmount += Number(sale.amountUsd || 0);
+    });
+  }
+  var rate;
+  if (linkedAccount && payout.rateMode === 'automatic' && payout.rateToMad) {
+    storePilotAssertPositiveNumber_(payout.rateToMad, 'Exchange rate');
+    rate = { currency: payout.currency, rateToMad: Number(payout.rateToMad), rateDate: Utilities.formatDate(new Date(), Session.getScriptTimeZone(), 'yyyy-MM-dd'), source: 'Frankfurter live quote' };
+  } else {
+    rate = storePilotRateForSave_(payout.currency, payout.rateToMad);
+  }
   var gross = Number(payout.grossAmount);
+  if (sourceMode === 'single_sale' || sourceMode === 'multiple_sales') {
+    sourceUsdRateToMad = Number(payout.sourceUsdRateToMad || 0);
+    if (!isFinite(sourceUsdRateToMad) || sourceUsdRateToMad <= 0) throw new Error('The live USD rate is not available yet. Try again or enter the payout amount directly.');
+    gross = storePilotRoundMoney_(sourceUsdAmount * sourceUsdRateToMad / rate.rateToMad);
+  }
   var fees = Number(payout.fees || 0);
   var adjustments = Number(payout.adjustments || 0);
   if (!isFinite(gross) || gross <= 0) throw new Error('Gross payout must be positive.');
@@ -12,7 +170,6 @@ function saveStorePilotPayout(payout) {
 
   var net = gross - fees + adjustments;
   if (net <= 0) throw new Error('Net payout must be positive.');
-  var rate = storePilotRateForSave_(payout.currency, payout.rateToMad);
   var conversion = storePilotConvertToMad_(net, payout.currency, rate.rateToMad);
   var payoutId = payout.payoutId || 'payout-' + Utilities.getUuid().slice(0, 8);
   if (payout.reference && storePilotReferenceExists_(payout.reference)) throw new Error('This payout reference already exists.');
@@ -32,7 +189,13 @@ function saveStorePilotPayout(payout) {
     reference: payout.reference || '',
     note: payout.note || '',
     rateDate: rate.rateDate,
-    rateSource: rate.source
+    rateSource: rate.source,
+    accountId: linkedAccount ? linkedAccount.accountId : '',
+    sourceMode: sourceMode,
+    sourceUsdAmount: sourceUsdAmount || '',
+    sourceUsdRateToMad: sourceUsdRateToMad,
+    sourceScheduleIds: selectedSaleIds.join(','),
+    sourceProducts: selectedSales.map(function(item) { return item.productName; }).join(', ')
   };
   storePilotAppendObject_('6_payouts', normalized);
   saveStorePilotTransaction({
@@ -49,5 +212,9 @@ function saveStorePilotPayout(payout) {
     reference: normalized.reference,
     note: normalized.note
   });
+  selectedSaleIds.forEach(function(id) {
+    storePilotUpdateById_('15_payout_schedule', 'scheduleId', id, { status: 'received' });
+  });
+  storePilotInvalidateDashboardCache_();
   return normalized;
 }

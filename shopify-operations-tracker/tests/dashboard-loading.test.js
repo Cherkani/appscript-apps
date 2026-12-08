@@ -10,41 +10,43 @@ function loadAppsScriptFile(fileName, context = {}) {
   return context;
 }
 
-test('dashboard data reuses stores, transactions, and subscriptions already read', () => {
+test('dashboard data returns the focused store, sale, payout, expense, and rate payload', () => {
   const context = loadAppsScriptFile('Code.gs');
-  const calls = { stores: 0, transactions: 0, subscriptions: 0 };
+  const calls = { stores: 0, transactions: 0 };
   const stores = [{ storeId: 'store-a', storeName: 'A' }];
   const transactions = [
-    { transactionId: 'demo-tx', storeId: 'store-a', date: '2026-11-02', madAmount: 10 },
-    { transactionId: 'user-tx', storeId: 'store-a', date: '2026-10-02', madAmount: 20 },
-    { transactionId: 'other-store', storeId: 'store-b', date: '2026-11-03', madAmount: 30 },
+    { transactionId: 'sale-tx', storeId: 'store-a', date: '2026-11-02' },
+    { transactionId: 'older-tx', storeId: 'store-a', date: '2026-10-02' },
   ];
-  const subscriptions = [{ subscriptionId: 'sub-a' }];
-  let demoStatusArgs;
-  let upcomingBillsArg;
+  const payouts = [{ payoutId: 'payout-a' }];
+  const productCatalog = [{ productId: 'product-a' }];
+  const payoutAccounts = [{ accountId: 'account-a' }];
+  const payoutSchedule = [{ scheduleId: 'sale-a' }];
+  const storeExpenses = [{ expenseId: 'expense-a' }];
+  const rates = [{ currency: 'GBP' }];
   context.getStorePilotSetupStatus = () => ({ ready: true });
   context.getStorePilotTransactions = () => { calls.transactions += 1; return transactions; };
   context.getStorePilotStores = () => { calls.stores += 1; return stores; };
-  context.getStorePilotSubscriptions = () => { calls.subscriptions += 1; return subscriptions; };
-  context.getStorePilotDemoDataStatus = (...args) => { demoStatusArgs = args; return { hasDemoData: true }; };
-  context.getStorePilotPayouts = () => [];
-  context.getStorePilotAdSpend = () => [];
-  context.getStorePilotProducts = () => [];
-  context.getLatestStorePilotRates = () => [];
-  context.getStorePilotUpcomingBills = rows => { upcomingBillsArg = rows; return []; };
-  context.getStorePilotDebts = () => [];
+  context.getStorePilotPayouts = () => payouts;
+  context.getStorePilotProductCatalog = () => productCatalog;
+  context.getLatestStorePilotRates = () => rates;
+  context.getStorePilotPayoutAccounts = () => payoutAccounts;
+  context.getStorePilotPayoutSchedule = () => payoutSchedule;
+  context.storePilotSheet_ = () => ({ name: 'expenses' });
+  context.storePilotObjectsFromSheet_ = () => storeExpenses;
   context.storePilotDateKey_ = value => String(value).slice(0, 10);
-  context.storePilotCalculateBalances_ = rows => ({ rowCount: rows.length });
-  context.getStorePilotDashboardAggregates = rows => ({ rowCount: rows.length });
 
   const result = context.getStorePilotDashboardData({ storeId: 'store-a', month: '2026-11' });
 
-  assert.deepEqual(calls, { stores: 1, transactions: 1, subscriptions: 1 });
-  assert.equal(demoStatusArgs[0], stores);
-  assert.equal(demoStatusArgs[1], transactions);
-  assert.equal(upcomingBillsArg, subscriptions);
+  assert.deepEqual(calls, { stores: 1, transactions: 1 });
   assert.equal(result.stores, stores);
-  assert.deepEqual(JSON.parse(JSON.stringify(result.transactions)), [transactions[0]]);
+  assert.equal(result.payouts, payouts);
+  assert.equal(result.productCatalog, productCatalog);
+  assert.equal(result.payoutAccounts, payoutAccounts);
+  assert.equal(result.payoutSchedule, payoutSchedule);
+  assert.equal(result.storeExpenses, storeExpenses);
+  assert.equal(result.rates, rates);
+  assert.deepEqual(JSON.parse(JSON.stringify(result.availableMonths)), ['2026-11', '2026-10']);
 });
 
 test('sheet row reader loads headers and records in one range read', () => {

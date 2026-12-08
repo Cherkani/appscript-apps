@@ -1,17 +1,21 @@
 var STOREPILOT_SHEETS = [
-  { name: '1_stores', headers: ['storeId', 'storeName', 'shopifyDomain', 'defaultCurrency', 'timezone', 'reminderLeadDays', 'lowBalanceThreshold', 'active'] },
+  { name: '1_stores', headers: ['storeId', 'storeName', 'shopifyDomain', 'defaultCurrency', 'timezone', 'reminderLeadDays', 'lowBalanceThreshold', 'active', 'storeStatus'] },
   { name: '2_capital', headers: ['capitalId', 'storeId', 'date', 'amount', 'currency', 'rateToMad', 'madAmount', 'rateSource', 'note'] },
   { name: '3_transactions', headers: ['transactionId', 'storeId', 'date', 'type', 'category', 'direction', 'amount', 'currency', 'rateToMad', 'estimatedMadAmount', 'actualMadAmount', 'fxAdjustmentMad', 'madAmount', 'rateDate', 'rateSource', 'reference', 'note'] },
   { name: '4_exchange_rates', headers: ['rateId', 'rateDate', 'baseCurrency', 'quoteCurrency', 'rate', 'source', 'retrievedAt', 'status'] },
   { name: '5_products', headers: ['itemId', 'storeId', 'purchaseDate', 'sku', 'productName', 'variant', 'supplier', 'quantity', 'unitPrice', 'totalPrice', 'currency', 'rateToMad', 'madAmount', 'note', 'rateDate', 'rateSource'] },
-  { name: '6_payouts', headers: ['payoutId', 'storeId', 'payoutDate', 'grossAmount', 'fees', 'adjustments', 'netAmount', 'currency', 'rateToMad', 'madAmount', 'status', 'reference', 'note', 'rateDate', 'rateSource'] },
+  { name: '6_payouts', headers: ['payoutId', 'storeId', 'payoutDate', 'grossAmount', 'fees', 'adjustments', 'netAmount', 'currency', 'rateToMad', 'madAmount', 'status', 'reference', 'note', 'rateDate', 'rateSource', 'accountId', 'sourceMode', 'sourceUsdAmount', 'sourceUsdRateToMad', 'sourceScheduleIds', 'sourceProducts'] },
   { name: '7_ad_spend', headers: ['adSpendId', 'storeId', 'date', 'campaignName', 'adAccount', 'amount', 'currency', 'rateToMad', 'madAmount', 'objective', 'note', 'rateDate', 'rateSource'] },
   { name: '8_subscriptions', headers: ['subscriptionId', 'storeId', 'name', 'provider', 'scope', 'amount', 'currency', 'rateToMad', 'madAmount', 'frequency', 'nextBillingDate', 'reminderLeadDays', 'status', 'note', 'rateDate', 'rateSource'] },
   { name: '9_debts', headers: ['debtId', 'debtType', 'storeId', 'personEntity', 'direction', 'originalAmount', 'currency', 'rateToMad', 'madAmount', 'startDate', 'dueDate', 'paidMadAmount', 'remainingMadAmount', 'status', 'note', 'rateDate', 'rateSource'] },
   { name: '10_debt_payments', headers: ['paymentId', 'debtId', 'paymentDate', 'amount', 'currency', 'rateToMad', 'madAmount', 'note', 'rateDate', 'rateSource'] },
   { name: '11_categories', headers: ['categoryId', 'name', 'kind', 'active'] },
   { name: '12_reminders', headers: ['reminderId', 'subscriptionId', 'dueDate', 'sentAt', 'status'] },
-  { name: '13_audit_log', headers: ['auditId', 'createdAt', 'action', 'entityType', 'entityId', 'details'] }
+  { name: '13_audit_log', headers: ['auditId', 'createdAt', 'action', 'entityType', 'entityId', 'details'] },
+  { name: '14_payout_accounts', headers: ['accountId', 'storeId', 'accountName', 'country', 'iban', 'durationDays', 'email', 'active'] },
+  { name: '15_payout_schedule', headers: ['scheduleId', 'storeId', 'accountId', 'saleDate', 'productName', 'amountUsd', 'expectedDate', 'status', 'createdAt', 'storeStatusConfirmed', 'productId', 'quantity', 'unitPriceUsd'] },
+  { name: '16_store_expenses', headers: ['expenseId', 'storeId', 'date', 'category', 'amountUsd', 'frequency', 'description'] },
+  { name: '17_product_catalog', headers: ['productId', 'storeId', 'productName', 'sku', 'salePriceUsd', 'active', 'createdAt'] }
 ];
 
 function setupStorePilot() {

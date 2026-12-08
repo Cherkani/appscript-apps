@@ -1,4 +1,4 @@
-var STOREPILOT_SUPPORTED_CURRENCIES = ['CAD', 'AUD', 'GBP'];
+var STOREPILOT_SUPPORTED_CURRENCIES = ['MAD', 'USD', 'CAD', 'AUD', 'GBP'];
 var STOREPILOT_REPORTING_CURRENCY = 'MAD';
 var STOREPILOT_INFLOW_TYPES = ['capital', 'payout', 'revenue', 'other_income'];
 
