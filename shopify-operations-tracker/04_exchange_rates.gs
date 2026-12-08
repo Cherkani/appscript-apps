@@ -88,7 +88,9 @@ function fetchStorePilotExchangeRates() {
     ];
   });
 
-  sheet.getRange(sheet.getLastRow() + 1, 1, rows.length, rows[0].length).setValues(rows);
+  rows.forEach(function(row) {
+    storePilotAppendObject_('4_exchange_rates', {rateId:row[0], rateDate:row[1], baseCurrency:row[2], quoteCurrency:row[3], rate:row[4], source:row[5], retrievedAt:row[6], status:row[7]});
+  });
   storePilotInvalidateDashboardCache_();
   return rows.map(function(row) { return { currency: row[2], rateToMad: row[4], rateDate: row[1], source: row[5] }; });
 }

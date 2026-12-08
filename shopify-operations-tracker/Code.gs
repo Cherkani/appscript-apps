@@ -62,7 +62,7 @@ function getStorePilotDashboardData(filters) {
 
   var setup = getStorePilotSetupStatus();
   if (!setup.ready) {
-    var emptyResult = { setup: setup, stores: [], payoutAccounts: [], payoutSchedule: [], storeExpenses: [], payouts: [], productCatalog: [], rates: [], availableMonths: [] };
+    var emptyResult = { setup: setup, stores: [], inputs: [], payoutAccounts: [], payoutSchedule: [], storeExpenses: [], payouts: [], productCatalog: [], rates: [], availableMonths: [] };
     storePilotWriteDashboardCache_(cacheKey, emptyResult);
     return emptyResult;
   }
@@ -74,17 +74,25 @@ function getStorePilotDashboardData(filters) {
   var payoutAccounts = getStorePilotPayoutAccounts();
   var payoutSchedule = getStorePilotPayoutSchedule();
   var storeExpenses = storePilotObjectsFromSheet_(storePilotSheet_('16_store_expenses'));
+  var inputs = storePilotObjectsFromSheet_(storePilotSheet_('2_capital')).filter(function(row) { return row.currency === 'USD'; });
   var result = {
+    inputs: inputs,
     setup: setup,
     stores: stores,
     payoutAccounts: payoutAccounts,
     payoutSchedule: payoutSchedule,
     storeExpenses: storeExpenses,
-    availableMonths: Array.from(new Set(allTransactions.map(function(row) { return storePilotDateKey_(row.date).slice(0, 7); }).filter(Boolean))).sort().reverse(),
+    availableMonths: Array.from(new Set(allTransactions.concat(inputs).map(function(row) { return storePilotDateKey_(row.date).slice(0, 7); }).filter(Boolean))).sort().reverse(),
     payouts: payouts,
     productCatalog: productCatalog,
     rates: rates
   };
+  [stores, payouts, productCatalog, payoutAccounts, payoutSchedule, storeExpenses, inputs].forEach(function(rows) {
+    // Sheet append order resolves equal or missing creation timestamps.
+    rows.reverse().sort(function(a, b) {
+      return (Date.parse(b.createdAt) || 0) - (Date.parse(a.createdAt) || 0);
+    });
+  });
   storePilotWriteDashboardCache_(cacheKey, result);
   return result;
 }

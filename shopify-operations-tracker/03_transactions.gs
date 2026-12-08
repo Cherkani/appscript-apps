@@ -104,6 +104,11 @@ function storePilotObjectsFromSheet_(sheet) {
 function storePilotAppendObject_(sheetName, object) {
   var sheet = storePilotSheet_(sheetName);
   var headers = storePilotHeaders_(sheet);
+  if (headers.indexOf('createdAt') === -1) {
+    sheet.getRange(1, headers.length + 1).setValue('createdAt');
+    headers.push('createdAt');
+  }
+  object.createdAt = new Date().toISOString();
   var row = headers.map(function(header) { return object[header] === undefined ? '' : object[header]; });
   sheet.appendRow(row);
   storePilotInvalidateDashboardCache_();

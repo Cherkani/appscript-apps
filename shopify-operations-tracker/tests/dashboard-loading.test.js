@@ -18,7 +18,12 @@ test('dashboard data returns the focused store, sale, payout, expense, and rate 
     { transactionId: 'sale-tx', storeId: 'store-a', date: '2026-11-02' },
     { transactionId: 'older-tx', storeId: 'store-a', date: '2026-10-02' },
   ];
-  const payouts = [{ payoutId: 'payout-a' }];
+  const payouts = [
+    { payoutId: 'legacy-a' },
+    { payoutId: 'legacy-b' },
+    { payoutId: 'older', createdAt: '2026-12-08T10:00:00.000Z', payoutDate: '2026-12-08' },
+    { payoutId: 'newer', createdAt: '2026-12-08T11:00:00.000Z', payoutDate: '2026-11-01' }
+  ];
   const productCatalog = [{ productId: 'product-a' }];
   const payoutAccounts = [{ accountId: 'account-a' }];
   const payoutSchedule = [{ scheduleId: 'sale-a' }];
@@ -41,6 +46,7 @@ test('dashboard data returns the focused store, sale, payout, expense, and rate 
   assert.deepEqual(calls, { stores: 1, transactions: 1 });
   assert.equal(result.stores, stores);
   assert.equal(result.payouts, payouts);
+  assert.deepEqual(result.payouts.map(row => row.payoutId), ['newer', 'older', 'legacy-b', 'legacy-a']);
   assert.equal(result.productCatalog, productCatalog);
   assert.equal(result.payoutAccounts, payoutAccounts);
   assert.equal(result.payoutSchedule, payoutSchedule);
@@ -137,4 +143,29 @@ test('setup reuses existing tabs and preserves their records on repeat runs', ()
   const status = context.getStorePilotSetupStatus();
   assert.equal(status.ready, true);
   assert.equal(listedSheets, 1);
+});
+
+
+test('record appends add a creation column and save a server timestamp', () => {
+  const headers = ['recordId'];
+  const saved = [];
+  const sheet = {
+    getLastColumn: () => headers.length,
+    getRange: (_row, column) => ({
+      getValues: () => [headers.slice()],
+      setValue: value => { headers[column - 1] = value; }
+    }),
+    appendRow: row => saved.push(row)
+  };
+  const context = loadAppsScriptFile('03_transactions.gs');
+  context.storePilotSheet_ = () => sheet;
+  context.storePilotInvalidateDashboardCache_ = () => {};
+  const before = Date.now();
+  context.storePilotAppendObject_('records', {recordId: 'one', createdAt: 'fake-client-time'});
+  context.storePilotAppendObject_('records', {recordId: 'two'});
+  assert.deepEqual(headers, ['recordId', 'createdAt']);
+  saved.forEach(row => {
+    assert.match(row[1], /^\d{4}-\d{2}-\d{2}T.*Z$/);
+    assert.ok(Date.parse(row[1]) >= before && Date.parse(row[1]) <= Date.now());
+  });
 });

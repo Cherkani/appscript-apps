@@ -7,8 +7,7 @@ function getStorePilotPayoutAccounts() {
 }
 
 function getStorePilotPayoutSchedule() {
-  return storePilotObjectsFromSheet_(storePilotSheet_('15_payout_schedule'))
-    .sort(function(a, b) { return String(a.expectedDate).localeCompare(String(b.expectedDate)); });
+  return storePilotObjectsFromSheet_(storePilotSheet_('15_payout_schedule'));
 }
 
 function getStorePilotProductCatalog() {
@@ -82,10 +81,10 @@ function saveStorePilotSale(sale) {
 }
 
 function saveStorePilotUsdExpense(expense) {
-  if (!expense || !expense.storeId || ['Ads','Store subscription'].indexOf(expense.category) === -1) throw new Error('Select a store and Ads or Store subscription.');
+  if (!expense || !expense.storeId || ['Facebook ads','Subscription','Other'].indexOf(expense.category) === -1) throw new Error('Select a store and an expense category.');
   var amount = Number(expense.amountUsd);
   if (!isFinite(amount) || amount <= 0) throw new Error('Expense must be positive USD.');
-  var row = {expenseId:'exp-' + Utilities.getUuid().slice(0, 10), storeId:expense.storeId, date:expense.date || Utilities.formatDate(new Date(), Session.getScriptTimeZone(), 'yyyy-MM-dd'), category:expense.category, amountUsd:amount, frequency:expense.category === 'Store subscription' ? (expense.frequency || 'monthly') : 'once', description:String(expense.description || '').trim()};
+  var row = {expenseId:'exp-' + Utilities.getUuid().slice(0, 10), storeId:expense.storeId, date:expense.date || Utilities.formatDate(new Date(), Session.getScriptTimeZone(), 'yyyy-MM-dd'), category:expense.category, amountUsd:amount, frequency:'once', description:String(expense.description || '').trim()};
   storePilotAppendObject_('16_store_expenses', row);
   saveStorePilotTransaction({storeId:row.storeId, type:'expense', direction:'outflow', amount:amount, currency:'USD', date:row.date, note:row.category + (row.description ? ': ' + row.description : '')});
   storePilotInvalidateDashboardCache_();
@@ -109,10 +108,11 @@ function confirmStorePilotPayoutStoreStatus(scheduleId, status) {
   if (['open', 'closed'].indexOf(status) === -1) throw new Error('Choose open or closed.');
   var item = getStorePilotPayoutSchedule().filter(function(row) { return row.scheduleId === scheduleId; })[0];
   if (!item) throw new Error('Payout schedule entry not found.');
+  if (item.status === 'received') throw new Error('This payout is already received.');
   var today = Utilities.formatDate(new Date(), Session.getScriptTimeZone(), 'yyyy-MM-dd');
   if (String(item.expectedDate).slice(0, 10) > today) throw new Error('Store status can be confirmed on or after the payout due date.');
   setStorePilotStoreStatus(item.storeId, status);
-  storePilotUpdateById_('15_payout_schedule', 'scheduleId', scheduleId, {storeStatusConfirmed:true});
+  storePilotUpdateById_('15_payout_schedule', 'scheduleId', scheduleId, {storeStatusConfirmed:true, status:status === 'closed' ? 'closed' : 'waiting'});
   storePilotInvalidateDashboardCache_();
   return true;
 }
@@ -142,7 +142,7 @@ function saveStorePilotPayout(payout) {
     var allSales = getStorePilotPayoutSchedule();
     requestedIds.forEach(function(id) {
       var sale = allSales.filter(function(item) { return String(item.scheduleId) === id; })[0];
-      if (!sale || sale.storeId !== payout.storeId || sale.accountId !== payout.accountId || sale.status === 'received') throw new Error('One selected sale is no longer available for this payout.');
+      if (!sale || sale.storeId !== payout.storeId || sale.accountId !== payout.accountId || (sale.status === 'received' || sale.status === 'closed')) throw new Error('One selected sale is no longer available for this payout.');
       if (String(sale.expectedDate).slice(0, 10) > payoutDate) throw new Error('Selected sales have not reached their payout date yet.');
       if (sale.storeStatusConfirmed !== true) throw new Error('Confirm whether the store is open or closed before recording this sale payout.');
       selectedSales.push(sale);
@@ -217,4 +217,13 @@ function saveStorePilotPayout(payout) {
   });
   storePilotInvalidateDashboardCache_();
   return normalized;
+}
+
+function saveStorePilotInput(input) {
+  if (!input || !getStorePilotStores().some(function(store) { return store.storeId === input.storeId; })) throw new Error('Choose a store.');
+  var amount = Number(input.amountUsd);
+  if (!isFinite(amount) || amount <= 0) throw new Error('Enter a positive USD amount.');
+  var row = {capitalId:'input-' + Utilities.getUuid(), storeId:input.storeId, date:Utilities.formatDate(new Date(), Session.getScriptTimeZone(), 'yyyy-MM-dd'), amount:amount, currency:'USD', note:'Store input'};
+  storePilotAppendObject_('2_capital', row);
+  return row;
 }

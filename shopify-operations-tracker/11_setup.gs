@@ -18,6 +18,10 @@ var STOREPILOT_SHEETS = [
   { name: '17_product_catalog', headers: ['productId', 'storeId', 'productName', 'sku', 'salePriceUsd', 'active', 'createdAt'] }
 ];
 
+STOREPILOT_SHEETS.forEach(function(definition) {
+  if (definition.headers.indexOf('createdAt') === -1) definition.headers.push('createdAt');
+});
+
 function setupStorePilot() {
   var ss = storePilotSpreadsheet_();
   STOREPILOT_SHEETS.forEach(function(definition) {

@@ -61,7 +61,7 @@ function processStorePilotReminders() {
       var dueDate = row.dueDate instanceof Date ? Utilities.formatDate(row.dueDate, timezone, 'yyyy-MM-dd') : String(row.dueDate).slice(0, 10);
       return row.subscriptionId === item.subscriptionId && dueDate === String(item.nextBillingDate).slice(0, 10) && sentDate === today;
     });
-    if (!alreadyCreated) sheet.appendRow([Utilities.getUuid(), item.subscriptionId, item.nextBillingDate, new Date(), 'upcoming']);
+    if (!alreadyCreated) storePilotAppendObject_('12_reminders', {reminderId:Utilities.getUuid(), subscriptionId:item.subscriptionId, dueDate:item.nextBillingDate, sentAt:new Date(), status:'upcoming'});
   });
   return reminders.length;
 }

@@ -15,9 +15,9 @@
   <main class="main" id="dashboard" tabindex="-1">
     <header class="app-topbar"><div class="topbar-title"><button class="mobile-nav-toggle" id="mobile-nav-toggle" type="button" aria-label="Open navigation" aria-controls="app-sidebar" aria-expanded="false"><i class="fa-solid fa-bars" aria-hidden="true"></i></button><span class="topbar-mark">SP</span><span>StorePilot <strong>Ledger</strong></span></div><div class="topbar-filters"><label class="topbar-filter"><span>Store</span><select id="store-select" aria-label="Filter by store"><option value="all">All stores</option></select></label><label class="topbar-filter"><span>Period</span><select id="month-select" aria-label="Filter by month"><option value="all">All time</option></select></label></div></header>
     <section class="view-section is-active" data-view="dashboard" aria-labelledby="overview-heading">
-      <header class="view-header"><div class="view-header-copy"><div class="eyebrow">Store overview</div><h1 id="overview-heading">Your stores, sales, and payouts.</h1><p class="intro">Sales and expenses in USD. Payouts tracked in MAD.</p></div><div class="view-actions"><button class="primary" type="button" data-open-modal="sale-modal" data-view-to-open="transactions" data-requires-store>Record sale</button><button class="button-secondary" type="button" data-open-modal="store-modal" data-view-to-open="stores">Add store</button></div></header>
+      <header class="view-header"><div class="view-header-copy"><div class="eyebrow">Store overview</div><h1 id="overview-heading">Your stores, sales, and payouts.</h1><p class="intro">USD input funds your expenses. Confirmed output is tracked in MAD.</p></div><div class="view-actions"><button class="primary" type="button" data-open-modal="input-modal" data-requires-store>Add input</button><button class="button-secondary" type="button" data-open-modal="expense-modal" data-requires-store>Add expense</button><button class="primary" type="button" data-open-modal="sale-modal" data-view-to-open="transactions" data-requires-store>Record sale</button><button class="button-secondary" type="button" data-open-modal="store-modal" data-view-to-open="stores">Add store</button></div></header>
       <section class="kpis" aria-label="Financial summary">
-        <div class="kpi"><span class="kpi-label">Sales</span><strong class="kpi-value" id="kpi-capital">0 USD</strong></div>
+        <div class="kpi"><span class="kpi-label">Input added (USD)</span><strong class="kpi-value" id="kpi-capital">0 USD</strong></div>
         <div class="kpi"><span class="kpi-label">Expenses</span><strong class="kpi-value" id="kpi-inflows">0 USD</strong></div>
         <div class="kpi"><span class="kpi-label">Input balance</span><strong class="kpi-value" id="kpi-outflows">0 USD</strong></div>
         <div class="kpi"><span class="kpi-label">Payouts received</span><strong class="kpi-value" id="kpi-cash">0 MAD</strong></div>
@@ -27,6 +27,7 @@
         <div class="panel-heading"><div><div class="eyebrow">Action center</div><h2 id="event-alert-heading">Payout notifications <span id="event-alert-count" class="alert-count">0</span></h2><p>Upcoming payout dates and actions.</p></div><a class="button-secondary" href="#payouts">View all payouts</a></div>
         <div id="event-alert-list" class="event-alert-list" aria-live="polite"><div class="empty-alert">No payout alerts. Record a sale to start tracking a payout date.</div></div>
       </section>
+      <section class="panel"><h2>Input history</h2><div class="table-wrap"><table><thead><tr><th>Recorded at</th><th>Store</th><th>Amount (USD)</th></tr></thead><tbody id="input-rows"></tbody></table></div></section>
     </section>
     <?!= include('ledger'); ?>
     <?!= include('operations'); ?>
