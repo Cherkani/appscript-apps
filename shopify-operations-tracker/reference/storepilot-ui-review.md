@@ -18,3 +18,12 @@ The user supplied 12 inline reference screenshots on 2026-12-08. The screenshot 
 ## Design direction
 
 Keep the shared navy sidebar, white content surface, teal primary action, compact table rows, and consistent modal frame. Keep forms limited to fields needed for the operation. Do not add fake Shopify order data or demo-only columns to live screens.
+
+
+## Follow-up review after workflow changes
+
+- Stores: status is a compact Open/Closed control. Add input, Add expense, and View details remain visible in a dedicated Actions column. Link account now preselects its store.
+- Products: latest user requirements supersede the reference's SKU and USD fields. The form has Name and Price, with currency inherited from the store.
+- Orders: latest requirements use a store-first Products/Amount form, zero quantities, plus/minus buttons, and automatic totals.
+- Settings: a single heading groups live rates and sheet structure controls.
+- Remaining visual gaps: payout queue/history tabs, richer payout account summary, and order detail layout differ from the screenshots. No claim of pixel-identical output or live verification of these local changes.

@@ -21,7 +21,7 @@ function storePilotAssertPositiveNumber_(value, label) {
 
 function storePilotAssertCurrency_(currency) {
   if (STOREPILOT_SUPPORTED_CURRENCIES.indexOf(currency) === -1) {
-    throw new Error('Unsupported currency: ' + currency);
+    throw new Error('Unsupported currency: ' + (currency || '(empty)') + '. Supported: ' + STOREPILOT_SUPPORTED_CURRENCIES.join(', '));
   }
 }
 

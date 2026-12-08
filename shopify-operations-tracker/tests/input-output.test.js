@@ -30,6 +30,18 @@ test('closing from a due notification closes the event without recording a payou
   assert.deepEqual(updates, ['closed', 'closed']);
 });
 
+test('marking a due notification wasted cancels only the payout without closing the store', () => {
+  const c = context(), updates = [];
+  let storeStatusCalls = 0;
+  c.getStorePilotPayoutSchedule = () => [{scheduleId:'sale', storeId:'s', expectedDate:'2026-12-07', status:'waiting'}];
+  c.setStorePilotStoreStatus = () => { storeStatusCalls += 1; };
+  c.storePilotUpdateById_ = (sheet, key, id, patch) => updates.push(patch);
+  c.storePilotInvalidateDashboardCache_ = () => {};
+  c.confirmStorePilotPayoutStoreStatus('sale', 'wasted');
+  assert.equal(storeStatusCalls, 0);
+  assert.deepEqual(JSON.parse(JSON.stringify(updates)), [{ storeStatusConfirmed: true, status: 'wasted' }]);
+});
+
 test('new product inherits country currency and ignores client currency', () => {
   for (const [country, currency] of [['UK','GBP'], ['Canada','CAD'], ['Australia','AUD']]) {
     const c = context();
@@ -40,6 +52,25 @@ test('new product inherits country currency and ignores client currency', () => 
     assert.equal(product.salePrice, 25);
     assert.equal(product.salePriceUsd, undefined);
   }
+});
+
+test('new product resolves currency when store has zero or multiple payout account currencies', () => {
+  const unlinked = context();
+  unlinked.getStorePilotPayoutAccounts = () => [];
+  unlinked.getStorePilotStores = () => [{storeId:'s', defaultCurrency:'CAD'}];
+  unlinked.storePilotAppendObject_ = () => {};
+  assert.equal(unlinked.saveStorePilotCatalogProduct({storeId:'s', productName:'Chosen', salePrice:15, currency:'GBP'}).currency, 'GBP');
+  assert.equal(unlinked.saveStorePilotCatalogProduct({storeId:'s', productName:'Defaulted', salePrice:15}).currency, 'CAD');
+
+  const multi = context();
+  multi.getStorePilotPayoutAccounts = () => [
+    {storeId:'s', country:'UK', active:'TRUE'},
+    {storeId:'s', country:'Canada', active:true},
+    {storeId:'s', country:'Australia', active:false}
+  ];
+  multi.storePilotAppendObject_ = () => {};
+  assert.equal(multi.saveStorePilotCatalogProduct({storeId:'s', productName:'UK item', salePrice:10, currency:'GBP'}).currency, 'GBP');
+  assert.throws(() => multi.saveStorePilotCatalogProduct({storeId:'s', productName:'Bad currency', salePrice:10, currency:'AUD'}));
 });
 
 test('native sale keeps its amount and stores a USD equivalent for reports', () => {

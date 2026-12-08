@@ -93,10 +93,11 @@
       const inputs = rows('inputs'), expenses = rows('storeExpenses'), payouts = rows('payouts');
       const sum = (items, key) => items.reduce((total, item) => total + Number(item[key] || 0), 0);
       const usd = value => Number(value || 0).toFixed(2) + ' USD';
-      const table = (title, headers, items) => `<details class="store-detail-section"><summary>${title} <span>(${items.length})</span></summary><div class="table-wrap"><table><thead><tr>${headers.map(h => `<th>${h}</th>`).join('')}</tr></thead><tbody>${items.length ? items.map(cells => `<tr>${cells.map(cell => `<td>${escapeHtml(cell)}</td>`).join('')}</tr>`).join('') : `<tr><td colspan="${headers.length}" class="empty-cell">No records yet.</td></tr>`}</tbody></table></div></details>`;
+      const table = (title, headers, items, isOpen) => `<details class="store-detail-section"${isOpen ? ' open' : ''}><summary>${title} <span>(${items.length})</span></summary><div class="table-wrap"><table><thead><tr>${headers.map(h => `<th>${h}</th>`).join('')}</tr></thead><tbody>${items.length ? items.map(cells => `<tr>${cells.map(cell => `<td>${escapeHtml(cell)}</td>`).join('')}</tr>`).join('') : `<tr><td colspan="${headers.length}" class="empty-cell">No records yet.</td></tr>`}</tbody></table></div></details>`;
       const date = item => item.createdAt || item.date || item.saleDate || item.payoutDate || '—';
-      document.getElementById('store-details-content').innerHTML = `<p>${escapeHtml(store?.storeStatus || 'open')} · All-time history</p><div class="kpis"><div class="kpi"><span>Input added</span><strong>${usd(sum(inputs, 'amount'))}</strong></div><div class="kpi"><span>Expenses</span><strong>${usd(sum(expenses, 'amountUsd'))}</strong></div><div class="kpi"><span>Input balance</span><strong>${usd(sum(inputs, 'amount') - sum(expenses, 'amountUsd'))}</strong></div><div class="kpi"><span>Output received</span><strong>${money(sum(payouts, 'madAmount'))}</strong></div></div>`
-        + table('Payout accounts', ['Name','Country','IBAN','Delay','Status'], rows('payoutAccounts').map(a => [a.accountName, a.country, a.iban ? '•••• ' + String(a.iban).slice(-4) : '—', a.durationDays + ' business days', a.active ? 'Active' : 'Inactive']))
+      const statusLabel = (store?.storeStatus || 'open') === 'closed' ? 'Closed' : 'Open';
+      document.getElementById('store-details-content').innerHTML = `<p><span class="status-pill">${statusLabel}</span> · All-time history</p><div class="kpis"><div class="kpi"><span>Input added</span><strong>${usd(sum(inputs, 'amount'))}</strong></div><div class="kpi"><span>Expenses</span><strong>${usd(sum(expenses, 'amountUsd'))}</strong></div><div class="kpi"><span>Input balance</span><strong>${usd(sum(inputs, 'amount') - sum(expenses, 'amountUsd'))}</strong></div><div class="kpi"><span>Output received</span><strong>${money(sum(payouts, 'madAmount'))}</strong></div></div>`
+        + table('Payout accounts', ['Name','Country','IBAN','Delay','Status'], rows('payoutAccounts').map(a => [a.accountName, a.country, a.iban ? '•••• ' + String(a.iban).slice(-4) : '—', a.durationDays + ' business days', a.active ? 'Active' : 'Inactive']), true)
         + table('Input history', ['Recorded at','Amount'], inputs.map(i => [date(i), usd(i.amount)]))
         + table('Expenses', ['Expense date','Recorded at','Category','Amount'], expenses.map(i => [i.date || '—', date(i), i.category, usd(i.amountUsd)]))
         + table('Products', ['Name','Price'], rows('productCatalog').map(i => [i.productName, Number(i.salePrice || i.salePriceUsd || 0).toFixed(2) + ' ' + (i.currency || 'USD')]))
@@ -106,23 +107,59 @@
 
     function closeModal() { if (!activeModal) return; activeModal.classList.remove('is-open'); activeModal.setAttribute('aria-hidden', 'true'); document.body.classList.remove('modal-open'); activeModal = null; if (modalOpener) modalOpener.focus(); modalOpener = null; }
     document.addEventListener('click', event => {
+      const togglePassword = event.target.closest('[data-toggle-password]');
+      if (togglePassword) {
+        const input = togglePassword.closest('.password-field')?.querySelector('input');
+        const icon = togglePassword.querySelector('i');
+        if (input) {
+          const showing = input.type === 'text';
+          input.type = showing ? 'password' : 'text';
+          togglePassword.setAttribute('aria-label', showing ? 'Show password' : 'Hide password');
+          togglePassword.title = showing ? 'Show password' : 'Hide password';
+          if (icon) icon.className = showing ? 'fa-solid fa-eye' : 'fa-solid fa-eye-slash';
+        }
+        return;
+      }
       const opener = event.target.closest('[data-open-modal]');
-      if (opener) { if (opener.dataset.viewToOpen) setActiveView(opener.dataset.viewToOpen, true); modalOpener = opener; activeModal = document.getElementById(opener.dataset.openModal); if (activeModal) { if (activeModal.id === 'store-details-modal') renderStoreDetails(opener.dataset.storeId); if (activeModal.id === 'input-modal' || activeModal.id === 'expense-modal') { const form = activeModal.querySelector('form'); form.reset(); const storeId = opener.dataset.storeId || document.getElementById('store-select').value; if (latestStores.some(store => store.storeId === storeId)) form.elements.storeId.value = storeId; if (activeModal.id === 'expense-modal') { const now = new Date(); form.elements.occurredAt.value = new Date(now.getTime() - now.getTimezoneOffset() * 60000).toISOString().slice(0,16); } } if (activeModal.id === 'payout-modal' && !opener.hasAttribute('data-payout-event-action')) { const picker = activeModal.querySelector('[name="accountId"]'); const selectedStore = document.getElementById('store-select').value; const eligible = latestPayoutAccounts.filter(account => account.active && [...picker.options].some(option => option.value === account.accountId)); const preferred = eligible.find(account => account.storeId === selectedStore) || eligible.find(account => account.accountId === picker.value) || eligible[0]; picker.value = preferred ? preferred.accountId : ''; loadPayoutRateQuote(); } if (activeModal.id === 'sale-modal') { activeModal.querySelector('form').reset(); renderOrderProducts(); } if (activeModal.id === 'catalog-product-modal') { const storeId = document.getElementById('catalog-store-filter').value; activeModal.querySelector('[name="storeId"]').value = storeId; const store = latestStores.find(item => item.storeId === storeId); document.getElementById('catalog-product-description').textContent = store ? `Add a product to ${store.storeName}.` : 'Choose a store on the Products page first.'; } if (activeModal.id === 'report-export-modal') { const form = activeModal.querySelector('form'); form.elements.from.value = document.getElementById('report-from').value; form.elements.to.value = document.getElementById('report-to').value; form.elements.storeId.value = document.getElementById('report-store-select').value; } activeModal.classList.add('is-open'); activeModal.setAttribute('aria-hidden', 'false'); document.body.classList.add('modal-open'); activeModal.querySelectorAll('input[type="date"]').forEach(input => { if (!input.value) { const now = new Date(); input.value = [now.getFullYear(),String(now.getMonth()+1).padStart(2,'0'),String(now.getDate()).padStart(2,'0')].join('-'); } }); const first = activeModal.querySelector('input:not([type="hidden"]),select,textarea') || activeModal.querySelector('button'); if (first) first.focus(); } return; }
+      if (opener) { if (opener.dataset.viewToOpen) setActiveView(opener.dataset.viewToOpen, true); modalOpener = opener; activeModal = document.getElementById(opener.dataset.openModal); if (activeModal) { if (activeModal.id === 'store-details-modal') renderStoreDetails(opener.dataset.storeId); if (activeModal.id === 'input-modal' || activeModal.id === 'expense-modal' || activeModal.id === 'payout-account-modal') { const form = activeModal.querySelector('form'); form.reset(); const storeId = opener.dataset.storeId || document.getElementById('store-select').value; if (latestStores.some(store => store.storeId === storeId)) form.elements.storeId.value = storeId; if (activeModal.id === 'expense-modal') { const now = new Date(); form.elements.occurredAt.value = new Date(now.getTime() - now.getTimezoneOffset() * 60000).toISOString().slice(0,16); } if (activeModal.id === 'payout-account-modal') { const pwd = form.elements.password; const pwdToggle = form.querySelector('[data-toggle-password]'); if (pwd) pwd.type = 'password'; if (pwdToggle) { pwdToggle.setAttribute('aria-label', 'Show password'); pwdToggle.title = 'Show password'; const icon = pwdToggle.querySelector('i'); if (icon) icon.className = 'fa-solid fa-eye'; } } } if (activeModal.id === 'payout-modal' && !opener.hasAttribute('data-payout-event-action')) { const picker = activeModal.querySelector('[name="accountId"]'); const selectedStore = document.getElementById('store-select').value; const eligible = latestPayoutAccounts.filter(account => account.active && [...picker.options].some(option => option.value === account.accountId)); const preferred = eligible.find(account => account.storeId === selectedStore) || eligible.find(account => account.accountId === picker.value) || eligible[0]; picker.value = preferred ? preferred.accountId : ''; loadPayoutRateQuote(); } if (activeModal.id === 'sale-modal') { const form = activeModal.querySelector('form'); form.reset(); const selectedStore = document.getElementById('store-select').value; if (latestStores.some(store => store.storeId === selectedStore)) form.elements.storeId.value = selectedStore; renderOrderProducts(); } if (activeModal.id === 'catalog-product-modal') { const form = activeModal.querySelector('form'); form.reset(); const storeId = document.getElementById('catalog-store-filter').value; if (latestStores.some(item => item.storeId === storeId)) form.elements.storeId.value = storeId; syncCatalogProductCurrency(); } if (activeModal.id === 'report-export-modal') { const form = activeModal.querySelector('form'); form.elements.from.value = document.getElementById('report-from').value; form.elements.to.value = document.getElementById('report-to').value; form.elements.storeId.value = document.getElementById('report-store-select').value; } activeModal.classList.add('is-open'); activeModal.setAttribute('aria-hidden', 'false'); document.body.classList.add('modal-open'); activeModal.querySelectorAll('input[type="date"]').forEach(input => { if (!input.value) { const now = new Date(); input.value = [now.getFullYear(),String(now.getMonth()+1).padStart(2,'0'),String(now.getDate()).padStart(2,'0')].join('-'); } }); const first = activeModal.querySelector('input:not([type="hidden"]),select,textarea') || activeModal.querySelector('button'); if (first) first.focus(); } return; }
       if (event.target.closest('.modal-close, .modal-cancel') || event.target.classList.contains('modal-backdrop')) closeModal();
     });
-    document.addEventListener('click', event => {
-      const action = event.target.closest('[data-payout-event-action]');
-      if (!action) return;
+    function openModalElement(modal, opener) {
+      modalOpener = opener || null;
+      activeModal = modal;
+      if (!activeModal) return;
+      activeModal.classList.add('is-open');
+      activeModal.setAttribute('aria-hidden', 'false');
+      document.body.classList.add('modal-open');
+      activeModal.querySelectorAll('input[type="date"]').forEach(input => {
+        if (!input.value) {
+          const now = new Date();
+          input.value = [now.getFullYear(), String(now.getMonth() + 1).padStart(2, '0'), String(now.getDate()).padStart(2, '0')].join('-');
+        }
+      });
+      const first = activeModal.querySelector('input:not([type="hidden"]),select,textarea') || activeModal.querySelector('button');
+      if (first) first.focus();
+    }
+
+    function openPayoutModalForSchedule(accountId, scheduleId, opener) {
+      const modal = document.getElementById('payout-modal');
       const accountPicker = document.querySelector('#payout-form [name="accountId"]');
-      if (!accountPicker) return;
-      accountPicker.value = action.dataset.accountId;
-      if (action.dataset.scheduleId) document.querySelector('#payout-form input[name="sourceMode"][value="single_sale"]').checked = true;
+      if (!modal || !accountPicker) return;
+      accountPicker.value = accountId;
+      if (scheduleId) document.querySelector('#payout-form input[name="sourceMode"][value="single_sale"]').checked = true;
       accountPicker.dispatchEvent(new Event('change', { bubbles: true }));
-      if (action.dataset.scheduleId) {
-        const saleChoice = [...document.querySelectorAll('#payout-sale-options input[name="scheduleIds"]')].find(input => input.value === action.dataset.scheduleId);
+      if (scheduleId) {
+        const saleChoice = [...document.querySelectorAll('#payout-sale-options input[name="scheduleIds"]')].find(input => input.value === scheduleId);
         if (saleChoice) saleChoice.checked = true;
         updatePayoutSourceMode();
       }
+      openModalElement(modal, opener);
+    }
+
+    document.addEventListener('click', event => {
+      const action = event.target.closest('[data-payout-event-action]');
+      if (!action) return;
+      openPayoutModalForSchedule(action.dataset.accountId, action.dataset.scheduleId, action);
     });
     document.addEventListener('keydown', event => {
       if (event.key === 'Escape') {
@@ -221,23 +258,26 @@
       renderReport(data, stores, schedule, storeNames, usd);
       const orders = visibleSchedule;
       document.getElementById('orders-rows').innerHTML = orders.length
-        ? orders.map(item => `<tr><td><strong>${escapeHtml(item.productName)}</strong></td><td>${escapeHtml(storeNames[item.storeId] || '—')}</td><td>${Number(item.sourceAmount || item.amountUsd).toFixed(2)} ${escapeHtml(item.currency || 'USD')}</td><td>${escapeHtml(String(item.saleDate || '').slice(0, 10))}</td><td>${escapeHtml(String(item.expectedDate || '').slice(0, 10))}</td><td><span class="status-pill">${item.status === 'received' ? 'Paid' : item.status === 'closed' ? 'Closed' : 'Pending'}</span></td></tr>`).join('')
+        ? orders.map(item => `<tr><td><strong>${escapeHtml(item.productName)}</strong></td><td>${escapeHtml(storeNames[item.storeId] || '—')}</td><td>${Number(item.sourceAmount || item.amountUsd).toFixed(2)} ${escapeHtml(item.currency || 'USD')}</td><td>${escapeHtml(String(item.saleDate || '').slice(0, 10))}</td><td>${escapeHtml(String(item.expectedDate || '').slice(0, 10))}</td><td><span class="status-pill">${item.status === 'received' ? 'Paid' : item.status === 'wasted' ? 'Wasted' : item.status === 'closed' ? 'Closed' : 'Pending'}</span></td></tr>`).join('')
         : '<tr><td colspan="6" class="empty-cell">No orders recorded yet.</td></tr>';
       const accounts = data.payoutAccounts || [];
       latestPayoutAccounts = accounts;
       const accountNames = Object.fromEntries(accounts.map(account => [account.accountId, account.accountName]));
       document.getElementById('store-rows').innerHTML = stores.length
         ? stores.map(store => {
+            const storeInput = (data.inputs || []).filter(item => item.storeId === store.storeId).reduce((sum, item) => sum + Number(item.amount || 0), 0);
+            const storeExpenses = (data.storeExpenses || []).filter(item => item.storeId === store.storeId).reduce((sum, item) => sum + Number(item.amountUsd || 0), 0);
             const linked = accounts.filter(account => account.storeId === store.storeId && account.active);
             const rows = linked.length ? linked : [null];
             return rows.map((account, index) => {
               const country = account ? account.country : '';
               const currency = country === 'UK' ? 'GBP' : (country === 'Australia' ? 'AUD' : (country === 'Canada' ? 'CAD' : '—'));
               const bankInfo = account && account.iban ? `•••• ${escapeHtml(String(account.iban).slice(-4))}` : 'Not linked';
-              return `<tr><td><strong>${index === 0 ? escapeHtml(store.storeName) : ''}</strong></td><td>${index === 0 ? `<span class="status-pill">${escapeHtml(store.storeStatus || 'open')}</span> <button class="button-secondary table-action" data-store-status="${escapeHtml(store.storeId)}" data-next-status="${store.storeStatus === 'closed' ? 'open' : 'closed'}">${store.storeStatus === 'closed' ? 'Reopen' : 'Close'}</button> <button type="button" class="button-secondary table-action" data-open-modal="input-modal" data-store-id="${escapeHtml(store.storeId)}">Add input</button> <button type="button" class="button-secondary table-action" data-open-modal="expense-modal" data-store-id="${escapeHtml(store.storeId)}">Add expense</button> <button type="button" class="button-secondary table-action" data-open-modal="store-details-modal" data-store-id="${escapeHtml(store.storeId)}">View details</button>` : ''}</td><td>${account ? escapeHtml(account.accountName) : '<button class="button-secondary table-action" data-open-modal="payout-account-modal">Link account</button>'}</td><td>${escapeHtml(country || '—')}</td><td>${currency}</td><td>${account ? `${escapeHtml(account.durationDays)} business days` : '—'}</td><td>${bankInfo}</td></tr>`;
+              const storeActions = index === 0 ? `<div class="store-row-actions"><button type="button" class="button-secondary table-action icon-action" data-open-modal="input-modal" data-store-id="${escapeHtml(store.storeId)}" title="Add input" aria-label="Add input"><i class="fa-solid fa-plus" aria-hidden="true"></i></button><button type="button" class="button-secondary table-action icon-action" data-open-modal="expense-modal" data-store-id="${escapeHtml(store.storeId)}" title="Add expense" aria-label="Add expense"><i class="fa-solid fa-receipt" aria-hidden="true"></i></button><button type="button" class="button-secondary table-action icon-action" data-open-modal="store-details-modal" data-store-id="${escapeHtml(store.storeId)}" title="View details" aria-label="View details"><i class="fa-solid fa-eye" aria-hidden="true"></i></button></div>` : '';
+              return `<tr><td><strong>${escapeHtml(store.storeName)}</strong></td><td>${index === 0 ? `<button type="button" class="status-pill store-status-control" data-store-status="${escapeHtml(store.storeId)}" data-next-status="${store.storeStatus === 'closed' ? 'open' : 'closed'}" title="${store.storeStatus === 'closed' ? 'Reopen store' : 'Close store'}">${store.storeStatus === 'closed' ? 'Reopen' : 'Close'}</button>` : escapeHtml(store.storeStatus || 'open')}</td><td>${account ? escapeHtml(account.accountName) : `<button type="button" class="button-secondary table-action" data-open-modal="payout-account-modal" data-store-id="${escapeHtml(store.storeId)}">Link account</button>`}</td><td>${escapeHtml(country || '—')}</td><td>${currency}</td><td>${account ? `${escapeHtml(account.durationDays)} business days` : '—'}</td><td>${bankInfo}</td><td>${index === 0 ? usd(storeInput) : '—'}</td><td>${index === 0 ? usd(storeExpenses) : '—'}</td><td><strong>${index === 0 ? usd(storeInput - storeExpenses) : '—'}</strong></td><td>${storeActions}</td></tr>`;
             }).join('');
           }).join('')
-        : '<tr><td colspan="7" class="empty-cell">No stores yet. Add your first store.</td></tr>';
+        : '<tr><td colspan="11" class="empty-cell">No stores yet. Add your first store.</td></tr>';
       latestPayoutSchedule = schedule;
       const productCatalog = data.productCatalog || [];
       const catalogFilter = document.getElementById('catalog-store-filter');
@@ -266,8 +306,8 @@
             const productSales = filterRows(productEvents, 'saleDate').filter(item => item.productId === product.productId);
             const units = productSales.reduce((sum, item) => sum + Number(item.quantity || 1), 0);
             const total = productSales.reduce((sum, item) => sum + Number(item.sourceAmount || item.amountUsd || 0), 0);
-            const pending = productSales.some(item => item.status !== 'received' && item.status !== 'closed');
-            return `<tr><td><strong>${escapeHtml(product.productName)}</strong></td><td>${escapeHtml(storeNames[product.storeId] || '—')}</td><td>${Number(product.salePrice || product.salePriceUsd).toFixed(2)}${product.currency ? '' : ' USD'}</td><td>${units}</td><td>${total.toFixed(2)}${product.currency ? '' : ' USD'}</td><td><span class="status-pill">${pending ? 'Pending' : (productSales.length ? (productSales.every(item => item.status === 'received') ? 'Paid' : 'Closed') : '—')}</span></td></tr>`;
+            const pending = productSales.some(item => item.status !== 'received' && item.status !== 'closed' && item.status !== 'wasted');
+            return `<tr><td><strong>${escapeHtml(product.productName)}</strong></td><td>${escapeHtml(storeNames[product.storeId] || '—')}</td><td>${Number(product.salePrice || product.salePriceUsd).toFixed(2)} ${escapeHtml(product.currency || 'USD')}</td><td>${units}</td><td>${total.toFixed(2)} ${escapeHtml(product.currency || 'USD')}</td><td><span class="status-pill">${pending ? 'Pending' : (productSales.length ? (productSales.every(item => item.status === 'received') ? 'Paid' : (productSales.some(item => item.status === 'wasted') ? 'Wasted' : 'Closed')) : '—')}</span></td></tr>`;
           }).join('')
         : '<tr><td colspan="6" class="empty-cell">No products for this store yet. Add a product with its price.</td></tr>';
       applyInventoryFilters();
@@ -275,38 +315,54 @@
       const todayKey = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, '0')}-${String(today.getDate()).padStart(2, '0')}`;
       document.getElementById('schedule-rows').innerHTML = visibleSchedule.length
         ? visibleSchedule.map(item => {
-            const expected = String(item.expectedDate).slice(0, 10);
+            const saleDate = String(item.saleDate || '').slice(0, 10);
+            const expected = String(item.expectedDate || '').slice(0, 10);
             const due = expected <= todayKey;
-            const action = item.status === 'closed' ? 'Store closed' : item.status === 'received' ? 'Received' : (due ? 'Payout due' : 'Scheduled');
-            const confirmStatus = due && item.status !== 'received' && item.status !== 'closed' && item.storeStatusConfirmed !== true
-              ? `<div class="event-status-actions"><button class="button-secondary" type="button" data-confirm-schedule="${escapeHtml(item.scheduleId)}" data-store-status-value="open">Store open</button><button class="button-secondary" type="button" data-confirm-schedule="${escapeHtml(item.scheduleId)}" data-store-status-value="closed">Store closed</button></div>`
-              : '';
-            const actionButton = item.status === 'closed' ? '<span class="status-pill">Store closed</span>' : item.status === 'received'
-              ? '<span class="status-pill">Received</span>'
-              : due
-                ? `${confirmStatus}${item.storeStatusConfirmed === true ? `<button class="primary" type="button" data-open-modal="payout-modal" data-view-to-open="payouts" data-payout-event-action data-account-id="${escapeHtml(item.accountId)}" data-schedule-id="${escapeHtml(item.scheduleId)}">Confirm receipt</button>` : '<span class="status-pill status-needs-action">Confirm store status first</span>'}`
-                : '<span class="status-pill">Waiting</span>';
-            return `<tr><td><strong>${escapeHtml(item.productName)}</strong></td><td>${escapeHtml(storeNames[item.storeId] || '—')}</td><td>${escapeHtml(accountNames[item.accountId] || '—')}</td><td>${escapeHtml(item.sourceAmount || item.amountUsd)} ${escapeHtml(item.currency || 'USD')}</td><td>${escapeHtml(item.saleDate)}</td><td><strong>${escapeHtml(item.expectedDate)}</strong></td><td><span class="status-pill">${action}</span></td><td>${actionButton}</td></tr>`;
+            const action = item.status === 'closed' ? 'Store closed' : item.status === 'wasted' ? 'Wasted' : item.status === 'received' ? 'Received' : (due ? 'Payout due' : 'Scheduled');
+            const confirmButton = item.storeStatusConfirmed === true
+              ? `<button class="primary" type="button" data-open-modal="payout-modal" data-payout-event-action data-account-id="${escapeHtml(item.accountId)}" data-schedule-id="${escapeHtml(item.scheduleId)}">Confirm benefit</button>`
+              : `<button class="primary" type="button" data-confirm-and-open-payout="${escapeHtml(item.scheduleId)}" data-account-id="${escapeHtml(item.accountId)}">Confirm benefit</button>`;
+            const actionButton = item.status === 'closed'
+              ? '<span class="status-pill">Store closed</span>'
+              : item.status === 'wasted'
+                ? '<span class="status-pill">Wasted</span>'
+                : item.status === 'received'
+                  ? '<span class="status-pill">Received</span>'
+                  : due
+                    ? `<div class="event-status-actions">${confirmButton}<button class="button-secondary" type="button" data-confirm-schedule="${escapeHtml(item.scheduleId)}" data-store-status-value="wasted">Wasted</button><button class="button-secondary" type="button" data-confirm-schedule="${escapeHtml(item.scheduleId)}" data-store-status-value="closed">Store closed</button></div>`
+                    : '<span class="status-pill">Waiting</span>';
+            return `<tr><td><strong>${escapeHtml(item.productName)}</strong></td><td>${escapeHtml(storeNames[item.storeId] || '—')}</td><td>${escapeHtml(accountNames[item.accountId] || '—')}</td><td>${escapeHtml(item.sourceAmount || item.amountUsd)} ${escapeHtml(item.currency || 'USD')}</td><td>${escapeHtml(saleDate)}</td><td><strong>${escapeHtml(expected)}</strong></td><td><span class="status-pill">${action}</span></td><td>${actionButton}</td></tr>`;
           }).join('')
         : '<tr><td colspan="8" class="empty-cell">No payout events yet. Record a sale to schedule one.</td></tr>';
-      const alerts = visibleSchedule.filter(item => item.status !== 'received' && item.status !== 'closed');
+      const alerts = visibleSchedule
+        .filter(item => item.status !== 'received' && item.status !== 'closed' && item.status !== 'wasted')
+        .slice()
+        .sort((a, b) => {
+          const aDate = String(a.expectedDate).slice(0, 10);
+          const bDate = String(b.expectedDate).slice(0, 10);
+          const aDue = aDate <= todayKey ? 0 : 1;
+          const bDue = bDate <= todayKey ? 0 : 1;
+          return aDue - bDue || aDate.localeCompare(bDate);
+        });
       const alertCount = document.getElementById('event-alert-count');
       const alertList = document.getElementById('event-alert-list');
       const navCount = document.getElementById('payout-event-nav-count');
       if (navCount) { navCount.textContent = String(alerts.length); navCount.hidden = alerts.length === 0; }
       if (alertCount && alertList) {
         alertCount.textContent = String(alerts.length);
-      alertList.innerHTML = alerts.length
+        alertList.innerHTML = alerts.length
           ? alerts.slice(0, 8).map(item => {
               const expectedDate = String(item.expectedDate).slice(0, 10);
+              const due = expectedDate <= todayKey;
               const overdue = expectedDate < todayKey;
               const label = overdue ? 'Overdue' : (expectedDate === todayKey ? 'Due today' : 'Scheduled');
-              const needsStatus = expectedDate <= todayKey && item.storeStatusConfirmed !== true;
-              const statusAction = needsStatus ? `<div class="event-status-actions"><span>Confirm store status:</span><button class="button-secondary" type="button" data-confirm-schedule="${escapeHtml(item.scheduleId)}" data-store-status-value="open">Still open</button><button class="button-secondary" type="button" data-confirm-schedule="${escapeHtml(item.scheduleId)}" data-store-status-value="closed">Closed</button></div>` : '';
-              const payoutAction = expectedDate <= todayKey && item.storeStatusConfirmed === true
-                ? `<button class="primary" type="button" data-open-modal="payout-modal" data-view-to-open="payouts" data-payout-event-action data-account-id="${escapeHtml(item.accountId)}" data-schedule-id="${escapeHtml(item.scheduleId)}" data-requires-store>Confirm receipt</button>`
+              const confirmButton = item.storeStatusConfirmed === true
+                ? `<button class="primary" type="button" data-open-modal="payout-modal" data-payout-event-action data-account-id="${escapeHtml(item.accountId)}" data-schedule-id="${escapeHtml(item.scheduleId)}" data-requires-store>Confirm benefit</button>`
+                : `<button class="primary" type="button" data-confirm-and-open-payout="${escapeHtml(item.scheduleId)}" data-account-id="${escapeHtml(item.accountId)}" data-requires-store>Confirm benefit</button>`;
+              const actions = due
+                ? `<div class="event-alert-actions">${confirmButton}<button class="button-secondary" type="button" data-confirm-schedule="${escapeHtml(item.scheduleId)}" data-store-status-value="wasted">Wasted</button><button class="button-secondary" type="button" data-confirm-schedule="${escapeHtml(item.scheduleId)}" data-store-status-value="closed">Store closed</button></div>`
                 : `<a class="button-secondary" href="#payouts">View payout</a>`;
-              return `<div class="event-alert-row${overdue ? ' is-overdue' : ''}"><div class="event-alert-copy"><strong>${label}: ${escapeHtml(item.productName)} · ${escapeHtml(storeNames[item.storeId] || 'Store')}</strong><span>${escapeHtml(item.sourceAmount || item.amountUsd)} ${escapeHtml(item.currency || 'USD')} · ${escapeHtml(accountNames[item.accountId] || 'Payout account')} · Expected ${escapeHtml(expectedDate)}</span>${statusAction}</div>${payoutAction}</div>`;
+              return `<div class="event-alert-row${overdue ? ' is-overdue' : ''}"><div class="event-alert-copy"><strong>${label}: ${escapeHtml(item.productName)} · ${escapeHtml(storeNames[item.storeId] || 'Store')}</strong><span>${escapeHtml(item.sourceAmount || item.amountUsd)} ${escapeHtml(item.currency || 'USD')} · ${escapeHtml(accountNames[item.accountId] || 'Payout account')} · Expected ${escapeHtml(expectedDate)}</span></div>${actions}</div>`;
             }).join('')
           : '<div class="empty-alert">No outstanding payout events. Record a sale to create the next event.</div>';
       }
@@ -573,17 +629,25 @@
       }).setupStorePilot();
     });
 
+    function setFormSubmitting(form, busy) {
+      const button = form?.querySelector('[type="submit"]');
+      if (button) button.disabled = busy;
+    }
+
     document.getElementById('store-form').addEventListener('submit', function(event) {
       event.preventDefault();
-      const form = new FormData(event.target);
-      const store = Object.fromEntries(form.entries());
+      const form = event.target;
+      const store = Object.fromEntries(new FormData(form).entries());
+      setFormSubmitting(form, true);
       setStatus('Saving store…');
       google.script.run.withSuccessHandler(function() {
-        event.target.reset();
+        setFormSubmitting(form, false);
+        form.reset();
         closeModal();
         setStatus('Store saved.');
         load();
       }).withFailureHandler(function(error) {
+        setFormSubmitting(form, false);
         setStatus(`Store could not be saved: ${error.message || error}`);
       }).saveStorePilotStore(store);
     });
@@ -593,9 +657,10 @@
       const form = event.target;
       const account = Object.fromEntries(new FormData(form).entries());
       account.durationDays = Number(account.durationDays);
+      setFormSubmitting(form, true);
       setStatus('Saving linked payout account…');
-      google.script.run.withSuccessHandler(function() { form.reset(); closeModal(); load('Payout account saved.'); })
-        .withFailureHandler(function(error) { setStatus(`Payout account could not be saved: ${error.message || error}`); })
+      google.script.run.withSuccessHandler(function() { setFormSubmitting(form, false); form.reset(); closeModal(); load('Payout account saved.'); })
+        .withFailureHandler(function(error) { setFormSubmitting(form, false); setStatus(`Payout account could not be saved: ${error.message || error}`); })
         .saveStorePilotPayoutAccount(account);
     });
     document.getElementById('sale-form').addEventListener('submit', function(event) {
@@ -630,9 +695,10 @@
       const occurredAt = new Date(expense.occurredAt);
       if (!Number.isFinite(occurredAt.getTime()) || occurredAt.getTime() > Date.now()) { setStatus('Choose the current time or a past expense date.'); return; }
       expense.occurredAt = occurredAt.toISOString();
+      setFormSubmitting(form, true);
       setStatus('Saving USD expense…');
-      google.script.run.withSuccessHandler(function() { form.reset(); closeModal(); load('USD expense saved.'); })
-        .withFailureHandler(function(error) { setStatus(`Expense could not be saved: ${error.message || error}`); })
+      google.script.run.withSuccessHandler(function() { setFormSubmitting(form, false); form.reset(); closeModal(); load('USD expense saved.'); })
+        .withFailureHandler(function(error) { setFormSubmitting(form, false); setStatus(`Expense could not be saved: ${error.message || error}`); })
         .saveStorePilotUsdExpense(expense);
     });
     function renderOrderProducts() {
@@ -643,7 +709,7 @@
       form.elements.accountId.innerHTML = accounts.map(item => `<option value="${escapeHtml(item.accountId)}">${escapeHtml(item.accountName)} · ${item.durationDays} business days</option>`).join('') || '<option value="">Link an account first</option>';
       if (accounts.length) form.elements.currency.value = payoutCurrencyForAccount(accounts[0]);
       const products = (latestDashboardData?.productCatalog || []).filter(item => item.storeId === storeId);
-      document.getElementById('order-products').innerHTML = products.map(item => `<div class="order-product" data-product-id="${escapeHtml(item.productId)}" data-price="${Number(item.salePrice || item.salePriceUsd)}" data-currency="${escapeHtml(item.currency || 'USD')}"><span>${escapeHtml(item.productName)} · ${Number(item.salePrice || item.salePriceUsd).toFixed(2)}</span><button type="button" data-step="-1" aria-label="Decrease quantity">−</button><input type="number" min="0" step="1" value="0" aria-label="Quantity for ${escapeHtml(item.productName)}"><button type="button" data-step="1" aria-label="Increase quantity">+</button></div>`).join('') || '<p>No products in this store yet. Add a product or choose Amount.</p>';
+      document.getElementById('order-products').innerHTML = products.map(item => `<div class="order-product" data-product-id="${escapeHtml(item.productId)}" data-price="${Number(item.salePrice || item.salePriceUsd)}" data-currency="${escapeHtml(item.currency || 'USD')}"><span>${escapeHtml(item.productName)} · ${Number(item.salePrice || item.salePriceUsd).toFixed(2)} ${escapeHtml(item.currency || 'USD')}</span><button type="button" class="button-secondary qty-step" data-step="-1" aria-label="Decrease quantity">−</button><input type="number" min="0" step="1" value="0" aria-label="Quantity for ${escapeHtml(item.productName)}"><button type="button" class="button-secondary qty-step" data-step="1" aria-label="Increase quantity">+</button></div>`).join('') || '<p>No products in this store yet. Add one on Products or choose Amount.</p>';
       updateOrderTotal();
     }
     function updateOrderTotal() {
@@ -716,24 +782,39 @@
         .withFailureHandler(function(error) { button.disabled = false; setStatus(`Store status could not be updated: ${error.message || error}`); })
         .setStorePilotStoreStatus(button.dataset.storeStatus, button.dataset.nextStatus);
     });
-    document.getElementById('event-alert-list').addEventListener('click', function(event) {
+    function handleScheduleConfirmationClick(event) {
+      const confirmAndOpen = event.target.closest('[data-confirm-and-open-payout]');
+      if (confirmAndOpen) {
+        const scheduleId = confirmAndOpen.dataset.confirmAndOpenPayout;
+        const accountId = confirmAndOpen.dataset.accountId;
+        confirmAndOpen.disabled = true;
+        setStatus('Confirming store status…');
+        google.script.run.withSuccessHandler(function() {
+          confirmAndOpen.disabled = false;
+          const item = latestPayoutSchedule.find(row => String(row.scheduleId) === String(scheduleId));
+          if (item) item.storeStatusConfirmed = true;
+          setStatus('Dashboard ready.');
+          openPayoutModalForSchedule(accountId, scheduleId, confirmAndOpen);
+        }).withFailureHandler(function(error) {
+          confirmAndOpen.disabled = false;
+          setStatus(`Store status could not be confirmed: ${error.message || error}`);
+        }).confirmStorePilotPayoutStoreStatus(scheduleId, 'open');
+        return;
+      }
       const button = event.target.closest('[data-confirm-schedule]');
       if (!button) return;
+      const statusValue = button.dataset.storeStatusValue;
       button.disabled = true;
-      setStatus('Saving store status confirmation…');
-      google.script.run.withSuccessHandler(function() { load('Store status confirmed.'); })
-        .withFailureHandler(function(error) { button.disabled = false; setStatus(`Store status could not be confirmed: ${error.message || error}`); })
-        .confirmStorePilotPayoutStoreStatus(button.dataset.confirmSchedule, button.dataset.storeStatusValue);
-    });
-    document.getElementById('schedule-rows').addEventListener('click', function(event) {
-      const button = event.target.closest('[data-confirm-schedule]');
-      if (!button) return;
-      button.disabled = true;
-      setStatus('Saving store status confirmation…');
-      google.script.run.withSuccessHandler(function() { load('Store status confirmed.'); })
-        .withFailureHandler(function(error) { button.disabled = false; setStatus(`Store status could not be confirmed: ${error.message || error}`); })
-        .confirmStorePilotPayoutStoreStatus(button.dataset.confirmSchedule, button.dataset.storeStatusValue);
-    });
+      setStatus(statusValue === 'wasted' ? 'Marking payout as wasted…' : 'Saving store status confirmation…');
+      google.script.run.withSuccessHandler(function() {
+        load(statusValue === 'wasted' ? 'Payout marked as wasted.' : 'Store status confirmed.');
+      }).withFailureHandler(function(error) {
+        button.disabled = false;
+        setStatus(`Could not update payout: ${error.message || error}`);
+      }).confirmStorePilotPayoutStoreStatus(button.dataset.confirmSchedule, statusValue);
+    }
+    document.getElementById('event-alert-list').addEventListener('click', handleScheduleConfirmationClick);
+    document.getElementById('schedule-rows').addEventListener('click', handleScheduleConfirmationClick);
 
     function payoutCurrencyForAccount(account) {
       return account.country === 'UK' ? 'GBP' : (account.country === 'Australia' ? 'AUD' : 'CAD');
@@ -775,7 +856,7 @@
       const accountId = form.elements.accountId.value;
       const today = new Date();
       const todayKey = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, '0')}-${String(today.getDate()).padStart(2, '0')}`;
-      const dueSales = latestPayoutSchedule.filter(item => item.accountId === accountId && item.status !== 'received' && item.status !== 'closed' && item.storeStatusConfirmed === true && String(item.expectedDate).slice(0, 10) <= todayKey);
+      const dueSales = latestPayoutSchedule.filter(item => item.accountId === accountId && item.status !== 'received' && item.status !== 'closed' && item.status !== 'wasted' && item.storeStatusConfirmed === true && String(item.expectedDate).slice(0, 10) <= todayKey);
       document.getElementById('payout-sale-options').innerHTML = dueSales.length
         ? dueSales.map(item => `<label class="payout-sale-option"><input type="checkbox" name="scheduleIds" value="${escapeHtml(item.scheduleId)}"><span>${escapeHtml(item.productName)} · ${escapeHtml(item.sourceAmount || item.amountUsd)} ${escapeHtml(item.currency || 'USD')} · due ${escapeHtml(String(item.expectedDate).slice(0, 10))}</span></label>`).join('')
         : '<span class="status">No confirmed due sales. Confirm the store status from Dashboard or Payouts first.</span>';
@@ -851,8 +932,10 @@
         if (payload[key] !== undefined && payload[key] !== '') payload[key] = Number(payload[key]);
       });
       payload.scheduleIds = [...form.querySelectorAll('#payout-sale-options input[name="scheduleIds"]:checked')].map(input => input.value);
+      setFormSubmitting(form, true);
       setStatus('Saving payout…');
       google.script.run.withSuccessHandler(function() {
+        setFormSubmitting(form, false);
         form.reset();
         updatePayoutSourceMode();
         renderPayoutSaleOptions();
@@ -860,6 +943,7 @@
         setStatus('Payout saved.');
         load();
       }).withFailureHandler(function(error) {
+        setFormSubmitting(form, false);
         setStatus(`Payout could not be saved: ${error.message || error}`);
       }).saveStorePilotPayout(payload);
     });
@@ -882,17 +966,59 @@
       updatePayoutPreview();
     });
 
+    function isActivePayoutAccount(account) {
+      return Boolean(account && (account.active === true || String(account.active).toLowerCase() === 'true'));
+    }
+
+    function syncCatalogProductCurrency() {
+      const form = document.getElementById('catalog-product-form');
+      if (!form) return;
+      const storeId = form.elements.storeId.value;
+      const store = latestStores.find(item => item.storeId === storeId);
+      const description = document.getElementById('catalog-product-description');
+      const currencySelect = form.elements.currency;
+      const labels = { GBP: 'GBP (UK)', CAD: 'CAD (Canada)', AUD: 'AUD (Australia)', USD: 'USD' };
+      const linkedCurrencies = [...new Set(
+        latestPayoutAccounts
+          .filter(account => String(account.storeId || '').trim() === String(storeId || '').trim() && isActivePayoutAccount(account))
+          .map(payoutCurrencyForAccount)
+      )];
+      const previous = currencySelect.value;
+      if (linkedCurrencies.length === 1) {
+        const currency = linkedCurrencies[0];
+        currencySelect.innerHTML = `<option value="${currency}">${labels[currency] || currency}</option>`;
+        currencySelect.value = currency;
+        description.textContent = store ? `Add a product to ${store.storeName} (${currency} from linked payout account).` : 'Choose a store first.';
+      } else if (linkedCurrencies.length > 1) {
+        currencySelect.innerHTML = linkedCurrencies.map(currency => `<option value="${currency}">${labels[currency] || currency}</option>`).join('');
+        currencySelect.value = linkedCurrencies.includes(previous) ? previous : linkedCurrencies[0];
+        description.textContent = store ? `Add a product to ${store.storeName}. Choose one of its linked payout currencies.` : 'Choose a store first.';
+      } else {
+        const allCurrencies = ['GBP', 'CAD', 'AUD', 'USD'];
+        currencySelect.innerHTML = allCurrencies.map(currency => `<option value="${currency}">${labels[currency] || currency}</option>`).join('');
+        const defaultCurrency = store && allCurrencies.includes(store.defaultCurrency) ? store.defaultCurrency : 'GBP';
+        currencySelect.value = defaultCurrency;
+        description.textContent = store ? `Add a product to ${store.storeName}. No payout account is linked yet — choose the store currency.` : 'Choose a store first.';
+      }
+    }
+
+    document.querySelector('#catalog-product-form [name="storeId"]').addEventListener('change', syncCatalogProductCurrency);
+
     document.getElementById('catalog-product-form').addEventListener('submit', function(event) {
       event.preventDefault();
       const form = event.target;
       const payload = Object.fromEntries(new FormData(form).entries());
       payload.salePrice = Number(payload.salePrice);
+      setFormSubmitting(form, true);
       setStatus('Adding product…');
       google.script.run.withSuccessHandler(function() {
+        setFormSubmitting(form, false);
+        document.getElementById('catalog-store-filter').value = payload.storeId;
         form.reset();
         closeModal();
         load('Product added to the store catalog.');
       }).withFailureHandler(function(error) {
+        setFormSubmitting(form, false);
         setStatus(`Product could not be added: ${error.message || error}`);
       }).saveStorePilotCatalogProduct(payload);
     });

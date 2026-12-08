@@ -86,6 +86,16 @@ test('save-time rate helper fetches live FX unless a manual override is supplied
   assert.equal(fallback.source, 'cached after live failure');
 });
 
+test('live exchange rate helper defaults to USD with no args and rejects empty currency string', () => {
+  const rates = loadAppsScriptExchangeRates();
+  const core = loadAppsScriptFinanceCore();
+  rates.context.storePilotAssertCurrency_ = core.storePilotAssertCurrency_;
+  const quote = rates.context.getStorePilotLiveExchangeRate();
+  assert.equal(quote.currency, 'USD');
+  assert.equal(rates.getFetchUrl(), 'https://api.frankfurter.dev/v2/rate/usd/mad');
+  assert.throws(() => rates.context.getStorePilotLiveExchangeRate(''), /Unsupported currency: \(empty\)/);
+});
+
 test('linked money records preserve the saved FX date and source in the ledger', () => {
   for (const file of ['05_products.gs', '06_payouts.gs', '07_ads.gs', '09_debts.gs']) {
     const source = fs.readFileSync(path.join(__dirname, '..', file), 'utf8');

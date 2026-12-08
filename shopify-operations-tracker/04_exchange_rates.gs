@@ -38,7 +38,8 @@ function storePilotLiveRateFor_(currency) {
 }
 
 function getStorePilotLiveExchangeRate(currency) {
-  var rate = storePilotLiveRateFor_(String(currency || '').toUpperCase());
+  var code = arguments.length === 0 ? 'USD' : String(currency || '').trim().toUpperCase();
+  var rate = storePilotLiveRateFor_(code);
   return { currency: rate.currency, rateToMad: rate.rateToMad, rateDate: rate.rateDate, source: rate.source };
 }
 

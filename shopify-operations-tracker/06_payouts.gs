@@ -14,19 +14,52 @@ function getStorePilotProductCatalog() {
   return storePilotObjectsFromSheet_(storePilotSheet_('17_product_catalog')).filter(function(item) { return item.active !== false; });
 }
 
+var STOREPILOT_CATALOG_CURRENCIES = ['GBP', 'CAD', 'AUD', 'USD'];
+
+function storePilotCurrencyForCountry_(country) {
+  if (country === 'UK') return 'GBP';
+  if (country === 'Canada') return 'CAD';
+  if (country === 'Australia') return 'AUD';
+  return '';
+}
+
+function storePilotIsActivePayoutAccount_(account) {
+  return Boolean(account && (account.active === true || String(account.active).toLowerCase() === 'true'));
+}
+
+function storePilotResolveCatalogProductCurrency_(storeId, requestedCurrency) {
+  var currencies = getStorePilotPayoutAccounts()
+    .filter(function(a) { return String(a.storeId || '').trim() === storeId && storePilotIsActivePayoutAccount_(a); })
+    .map(function(a) { return storePilotCurrencyForCountry_(a.country); })
+    .filter(function(c, i, list) { return c && list.indexOf(c) === i; });
+  if (currencies.length === 1) return currencies[0];
+
+  var requested = String(requestedCurrency || '').trim().toUpperCase();
+  if (currencies.length > 1) {
+    if (currencies.indexOf(requested) !== -1) return requested;
+    throw new Error('This store has payout accounts in multiple currencies (' + currencies.join(', ') + '). Choose one of those currencies.');
+  }
+  if (STOREPILOT_CATALOG_CURRENCIES.indexOf(requested) !== -1) return requested;
+  if (typeof getStorePilotStores === 'function') {
+    var store = getStorePilotStores().filter(function(item) { return String(item.storeId || '').trim() === storeId; })[0];
+    var fallback = store ? String(store.defaultCurrency || '').trim().toUpperCase() : '';
+    if (STOREPILOT_CATALOG_CURRENCIES.indexOf(fallback) !== -1) return fallback;
+  }
+  throw new Error('Choose a valid currency (GBP, CAD, AUD, USD) or link a payout account to this store.');
+}
+
 function saveStorePilotCatalogProduct(product) {
-  if (!product || !product.storeId || !String(product.productName || '').trim()) throw new Error('Store and product name are required.');
-  var currencies = getStorePilotPayoutAccounts().filter(function(a) { return a.storeId === product.storeId && a.active; }).map(function(a) { return a.country === 'UK' ? 'GBP' : a.country === 'Canada' ? 'CAD' : 'AUD'; });
-  currencies = currencies.filter(function(c, i) { return currencies.indexOf(c) === i; });
-  if (currencies.length !== 1) throw new Error('Link payout accounts with one country currency to this store before adding products.');
+  var storeId = product ? String(product.storeId || '').trim() : '';
+  if (!product || !storeId || !String(product.productName || '').trim()) throw new Error('Store and product name are required.');
+  var currency = storePilotResolveCatalogProductCurrency_(storeId, product.currency);
   var price = Number(product.salePrice);
   if (!isFinite(price) || price <= 0) throw new Error('Price must be positive.');
   var normalized = {
     productId: 'catalog-' + Utilities.getUuid().slice(0, 10),
-    storeId: product.storeId,
+    storeId: storeId,
     productName: String(product.productName).trim(),
     salePrice: price,
-    currency: currencies[0],
+    currency: currency,
     active: true,
     createdAt: new Date()
   };
@@ -94,7 +127,7 @@ function saveStorePilotSale(sale) {
   var productName = String((catalogProduct && catalogProduct.productName) || sale.productName || '').trim();
   if (!productName) throw new Error('Product name is required.');
   var unitPriceUsd = catalogProduct ? Number(catalogProduct.salePriceUsd || 0) : 0;
-  var currency = catalogProduct && catalogProduct.currency || sale.currency || 'USD';
+  var currency = (String((catalogProduct && catalogProduct.currency) || '').trim() || String(sale.currency || '').trim() || 'USD').toUpperCase();
   var sourceAmount = Number(sale.amount || sale.amountUsd || ((catalogProduct && catalogProduct.salePrice || unitPriceUsd) * quantity));
   var amount = sourceAmount;
   if (currency !== 'USD') {
@@ -102,9 +135,9 @@ function saveStorePilotSale(sale) {
     unitPriceUsd = amount / quantity;
   }
   if (!isFinite(amount) || amount <= 0) throw new Error('Sale amount must be positive USD.');
-  var account = getStorePilotPayoutAccounts().filter(function(row) { return row.accountId === sale.accountId && row.storeId === sale.storeId && row.active; })[0];
+  var account = getStorePilotPayoutAccounts().filter(function(row) { return row.accountId === sale.accountId && row.storeId === sale.storeId && storePilotIsActivePayoutAccount_(row); })[0];
   if (!account) throw new Error('Choose an active payout account linked to this store.');
-  var accountCurrency = account.country === 'UK' ? 'GBP' : account.country === 'Canada' ? 'CAD' : 'AUD';
+  var accountCurrency = storePilotCurrencyForCountry_(account.country) || 'AUD';
   if (sale.orderMode !== 'amount' && currency !== 'USD' && currency !== accountCurrency) throw new Error('The product and payout account must use the same currency.');
   var saleDate = sale.saleDate || Utilities.formatDate(new Date(), Session.getScriptTimeZone(), 'yyyy-MM-dd');
   var normalized = {scheduleId:'sale-' + Utilities.getUuid().slice(0, 10), storeId:sale.storeId, accountId:account.accountId, saleDate:saleDate, productName:productName, amountUsd:amount, sourceAmount:sourceAmount, currency:currency, expectedDate:storePilotAddBusinessDays_(saleDate, Number(account.durationDays)), status:'waiting', createdAt:new Date(), storeStatusConfirmed:false, productId:catalogProduct ? catalogProduct.productId : '', quantity:quantity, unitPriceUsd:unitPriceUsd, lineItems:JSON.stringify(lines)};
@@ -141,14 +174,15 @@ function setStorePilotStoreStatus(storeId, status) {
 }
 
 function confirmStorePilotPayoutStoreStatus(scheduleId, status) {
-  if (['open', 'closed'].indexOf(status) === -1) throw new Error('Choose open or closed.');
+  if (['open', 'closed', 'wasted'].indexOf(status) === -1) throw new Error('Choose open, closed, or wasted.');
   var item = getStorePilotPayoutSchedule().filter(function(row) { return row.scheduleId === scheduleId; })[0];
   if (!item) throw new Error('Payout schedule entry not found.');
   if (item.status === 'received') throw new Error('This payout is already received.');
   var today = Utilities.formatDate(new Date(), Session.getScriptTimeZone(), 'yyyy-MM-dd');
   if (String(item.expectedDate).slice(0, 10) > today) throw new Error('Store status can be confirmed on or after the payout due date.');
-  setStorePilotStoreStatus(item.storeId, status);
-  storePilotUpdateById_('15_payout_schedule', 'scheduleId', scheduleId, {storeStatusConfirmed:true, status:status === 'closed' ? 'closed' : 'waiting'});
+  if (status === 'open' || status === 'closed') setStorePilotStoreStatus(item.storeId, status);
+  var nextStatus = status === 'closed' ? 'closed' : (status === 'wasted' ? 'wasted' : 'waiting');
+  storePilotUpdateById_('15_payout_schedule', 'scheduleId', scheduleId, {storeStatusConfirmed:true, status:nextStatus});
   storePilotInvalidateDashboardCache_();
   return true;
 }
@@ -157,9 +191,9 @@ function saveStorePilotPayout(payout) {
   if (!payout || !payout.storeId) throw new Error('Store is required.');
   var linkedAccount = null;
   if (payout.accountId) {
-    linkedAccount = getStorePilotPayoutAccounts().filter(function(row) { return row.accountId === payout.accountId && row.storeId === payout.storeId && row.active; })[0];
+    linkedAccount = getStorePilotPayoutAccounts().filter(function(row) { return row.accountId === payout.accountId && row.storeId === payout.storeId && storePilotIsActivePayoutAccount_(row); })[0];
     if (!linkedAccount) throw new Error('Choose an active payout account linked to this store.');
-    var accountCurrency = linkedAccount.country === 'UK' ? 'GBP' : (linkedAccount.country === 'Australia' ? 'AUD' : 'CAD');
+    var accountCurrency = storePilotCurrencyForCountry_(linkedAccount.country) || 'CAD';
     payout.currency = accountCurrency;
   }
   var sourceMode = payout.sourceMode || 'amount';
@@ -178,7 +212,7 @@ function saveStorePilotPayout(payout) {
     var allSales = getStorePilotPayoutSchedule();
     requestedIds.forEach(function(id) {
       var sale = allSales.filter(function(item) { return String(item.scheduleId) === id; })[0];
-      if (!sale || sale.storeId !== payout.storeId || sale.accountId !== payout.accountId || (sale.status === 'received' || sale.status === 'closed')) throw new Error('One selected sale is no longer available for this payout.');
+      if (!sale || sale.storeId !== payout.storeId || sale.accountId !== payout.accountId || (sale.status === 'received' || sale.status === 'closed' || sale.status === 'wasted')) throw new Error('One selected sale is no longer available for this payout.');
       if (String(sale.expectedDate).slice(0, 10) > payoutDate) throw new Error('Selected sales have not reached their payout date yet.');
       if (sale.storeStatusConfirmed !== true) throw new Error('Confirm whether the store is open or closed before recording this sale payout.');
       selectedSales.push(sale);
