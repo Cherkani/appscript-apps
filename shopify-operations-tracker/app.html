@@ -177,6 +177,24 @@
       }
     });
 
+    function groupRowsByStore(bodyId, storeCellIndex, colspan) {
+      const body = document.getElementById(bodyId);
+      if (!body) return;
+      let previousStore = null;
+      [...body.querySelectorAll('tr')].forEach(row => {
+        const store = row.cells[storeCellIndex]?.textContent?.trim();
+        if (!store || store === previousStore || row.classList.contains('store-group-row')) return;
+        const group = document.createElement('tr');
+        group.className = 'store-group-row';
+        const cell = document.createElement('td');
+        cell.colSpan = colspan;
+        cell.textContent = store;
+        group.appendChild(cell);
+        body.insertBefore(group, row);
+        previousStore = store;
+      });
+    }
+
     function render(data) {
       latestDashboardData = data;
       const schedule = data.payoutSchedule || [];
@@ -239,7 +257,7 @@
         (activeStore === 'all' || item.storeId === activeStore) &&
         (activeMonth === 'all' || monthKey(item[dateField]) === activeMonth)
       );
-      const visibleSchedule = filterRows(schedule, 'saleDate');
+      const visibleSchedule = filterRows(schedule, 'saleDate').sort((a, b) => String(storeNames[a.storeId] || '').localeCompare(String(storeNames[b.storeId] || '')) || String(a.saleDate || '').localeCompare(String(b.saleDate || '')));
       const inputs = filterRows(data.inputs || [], 'date');
       const inputUsd = inputs.reduce((total, item) => total + Number(item.amount || 0), 0);
       const expenses = filterRows(data.storeExpenses || [], 'date');
@@ -261,6 +279,7 @@
       document.getElementById('orders-rows').innerHTML = orders.length
         ? orders.map(item => `<tr><td><strong>${escapeHtml(item.productName)}</strong></td><td>${escapeHtml(storeNames[item.storeId] || '—')}</td><td>${Number(item.sourceAmount || item.amountUsd).toFixed(2)} ${escapeHtml(item.currency || 'USD')}</td><td>${escapeHtml(String(item.saleDate || '').slice(0, 10))}</td><td>${escapeHtml(String(item.expectedDate || '').slice(0, 10))}</td><td><span class="status-pill">${item.status === 'received' ? 'Paid' : item.status === 'wasted' ? 'Wasted' : item.status === 'closed' ? 'Closed' : 'Pending'}</span></td></tr>`).join('')
         : '<tr><td colspan="6" class="empty-cell">No orders recorded yet.</td></tr>';
+      groupRowsByStore('orders-rows', 1, 6);
       const accounts = data.payoutAccounts || [];
       latestPayoutAccounts = accounts;
       const accountNames = Object.fromEntries(accounts.map(account => [account.accountId, account.accountName]));
@@ -320,22 +339,24 @@
             const saleDate = String(item.saleDate || '').slice(0, 10);
             const expected = String(item.expectedDate || '').slice(0, 10);
             const due = expected <= todayKey;
-            const action = item.status === 'closed' ? 'Store closed' : item.status === 'wasted' ? 'Wasted' : item.status === 'received' ? 'Received' : (due ? 'Payout due' : 'Scheduled');
+            const action = item.status === 'closed' ? 'Store closed' : item.status === 'wasted' ? 'Wasted' : item.status === 'received' ? 'Received' : item.status === 'earned' ? 'Earned early' : (due ? 'Payout due' : 'Scheduled');
             const confirmButton = item.storeStatusConfirmed === true
-              ? `<button class="primary" type="button" data-open-modal="payout-modal" data-payout-event-action data-account-id="${escapeHtml(item.accountId)}" data-schedule-id="${escapeHtml(item.scheduleId)}">Confirm benefit</button>`
-              : `<button class="primary" type="button" data-confirm-and-open-payout="${escapeHtml(item.scheduleId)}" data-account-id="${escapeHtml(item.accountId)}">Confirm benefit</button>`;
+              ? `<button class="primary table-action icon-action" type="button" title="Record payout" aria-label="Record payout" data-open-modal="payout-modal" data-payout-event-action data-account-id="${escapeHtml(item.accountId)}" data-schedule-id="${escapeHtml(item.scheduleId)}"><i class="fa-solid fa-money-bill-transfer" aria-hidden="true"></i></button>`
+              : due
+                ? `<button class="primary table-action icon-action" type="button" title="Confirm benefit and record payout" aria-label="Confirm benefit and record payout" data-confirm-and-open-payout="${escapeHtml(item.scheduleId)}" data-account-id="${escapeHtml(item.accountId)}"><i class="fa-solid fa-circle-check" aria-hidden="true"></i></button>`
+                : `<button class="primary table-action icon-action" type="button" title="Mark earned early" aria-label="Mark earned early" data-mark-earned="${escapeHtml(item.scheduleId)}" data-account-id="${escapeHtml(item.accountId)}"><i class="fa-solid fa-bolt" aria-hidden="true"></i></button>`;
+            const closeStoreButton = `<button class="button-secondary table-action icon-action" type="button" title="Close store and suspend products" aria-label="Close store and suspend products" data-close-store="${escapeHtml(item.storeId)}"><i class="fa-solid fa-store-slash" aria-hidden="true"></i></button>`;
             const actionButton = item.status === 'closed'
               ? '<span class="status-pill">Store closed</span>'
               : item.status === 'wasted'
                 ? '<span class="status-pill">Wasted</span>'
                 : item.status === 'received'
                   ? '<span class="status-pill">Received</span>'
-                  : due
-                    ? `<div class="event-status-actions">${confirmButton}<button class="button-secondary" type="button" data-confirm-schedule="${escapeHtml(item.scheduleId)}" data-store-status-value="wasted">Wasted</button><button class="button-secondary" type="button" data-confirm-schedule="${escapeHtml(item.scheduleId)}" data-store-status-value="closed">Store closed</button></div>`
-                    : '<span class="status-pill">Waiting</span>';
+                  : `<div class="event-status-actions">${confirmButton}${closeStoreButton}</div>`;
             return `<tr><td><strong>${escapeHtml(item.productName)}</strong></td><td>${escapeHtml(storeNames[item.storeId] || '—')}</td><td>${escapeHtml(accountNames[item.accountId] || '—')}</td><td>${escapeHtml(item.sourceAmount || item.amountUsd)} ${escapeHtml(item.currency || 'USD')}</td><td>${escapeHtml(saleDate)}</td><td><strong>${escapeHtml(expected)}</strong></td><td><span class="status-pill">${action}</span></td><td>${actionButton}</td></tr>`;
           }).join('')
         : '<tr><td colspan="8" class="empty-cell">No payout events yet. Record a sale to schedule one.</td></tr>';
+      groupRowsByStore('schedule-rows', 1, 8);
       const alerts = visibleSchedule
         .filter(item => item.status !== 'received' && item.status !== 'closed' && item.status !== 'wasted')
         .slice()
@@ -359,10 +380,10 @@
               const overdue = expectedDate < todayKey;
               const label = overdue ? 'Overdue' : (expectedDate === todayKey ? 'Due today' : 'Scheduled');
               const confirmButton = item.storeStatusConfirmed === true
-                ? `<button class="primary" type="button" data-open-modal="payout-modal" data-payout-event-action data-account-id="${escapeHtml(item.accountId)}" data-schedule-id="${escapeHtml(item.scheduleId)}" data-requires-store>Confirm benefit</button>`
-                : `<button class="primary" type="button" data-confirm-and-open-payout="${escapeHtml(item.scheduleId)}" data-account-id="${escapeHtml(item.accountId)}" data-requires-store>Confirm benefit</button>`;
+                ? `<button class="primary table-action icon-action" type="button" title="Record payout" aria-label="Record payout" data-open-modal="payout-modal" data-payout-event-action data-account-id="${escapeHtml(item.accountId)}" data-schedule-id="${escapeHtml(item.scheduleId)}" data-requires-store><i class="fa-solid fa-money-bill-transfer" aria-hidden="true"></i></button>`
+                : `<button class="primary table-action icon-action" type="button" title="Confirm benefit and record payout" aria-label="Confirm benefit and record payout" data-confirm-and-open-payout="${escapeHtml(item.scheduleId)}" data-account-id="${escapeHtml(item.accountId)}" data-requires-store><i class="fa-solid fa-circle-check" aria-hidden="true"></i></button>`;
               const actions = due
-                ? `<div class="event-alert-actions">${confirmButton}<button class="button-secondary" type="button" data-confirm-schedule="${escapeHtml(item.scheduleId)}" data-store-status-value="wasted">Wasted</button><button class="button-secondary" type="button" data-confirm-schedule="${escapeHtml(item.scheduleId)}" data-store-status-value="closed">Store closed</button></div>`
+                ? `<div class="event-alert-actions">${confirmButton}<button class="button-secondary table-action icon-action" type="button" title="Mark wasted" aria-label="Mark wasted" data-confirm-schedule="${escapeHtml(item.scheduleId)}" data-store-status-value="wasted"><i class="fa-solid fa-ban" aria-hidden="true"></i></button><button class="button-secondary table-action icon-action" type="button" title="Close store" aria-label="Close store" data-confirm-schedule="${escapeHtml(item.scheduleId)}" data-store-status-value="closed"><i class="fa-solid fa-store-slash" aria-hidden="true"></i></button></div>`
                 : `<a class="button-secondary" href="#payouts">View payout</a>`;
               return `<div class="event-alert-row${overdue ? ' is-overdue' : ''}"><div class="event-alert-copy"><strong>${label}: ${escapeHtml(item.productName)} · ${escapeHtml(storeNames[item.storeId] || 'Store')}</strong><span>${escapeHtml(item.sourceAmount || item.amountUsd)} ${escapeHtml(item.currency || 'USD')} · ${escapeHtml(accountNames[item.accountId] || 'Payout account')} · Expected ${escapeHtml(expectedDate)}</span></div>${actions}</div>`;
             }).join('')
@@ -785,6 +806,31 @@
         .setStorePilotStoreStatus(button.dataset.storeStatus, button.dataset.nextStatus);
     });
     function handleScheduleConfirmationClick(event) {
+      const markEarned = event.target.closest('[data-mark-earned]');
+      if (markEarned) {
+        markEarned.disabled = true;
+        setStatus('Marking order as earned early…');
+        google.script.run.withSuccessHandler(function() {
+          load('Order marked as earned.');
+        }).withFailureHandler(function(error) {
+          markEarned.disabled = false;
+          setStatus(`Order could not be marked as earned: ${error.message || error}`);
+        }).confirmStorePilotPayoutStoreStatus(markEarned.dataset.markEarned, 'earned');
+        return;
+      }
+      const closeStore = event.target.closest('[data-close-store]');
+      if (closeStore) {
+        if (!window.confirm('Close this store and suspend all its products and unpaid orders?')) return;
+        closeStore.disabled = true;
+        setStatus('Closing store and suspending products…');
+        google.script.run.withSuccessHandler(function() {
+          load('Store closed. Products and unpaid orders were suspended.');
+        }).withFailureHandler(function(error) {
+          closeStore.disabled = false;
+          setStatus(`Store could not be closed: ${error.message || error}`);
+        }).closeStorePilotStore(closeStore.dataset.closeStore);
+        return;
+      }
       const confirmAndOpen = event.target.closest('[data-confirm-and-open-payout]');
       if (confirmAndOpen) {
         const scheduleId = confirmAndOpen.dataset.confirmAndOpenPayout;
@@ -828,11 +874,11 @@
     }
 
     function payoutDueSales(accountId) {
-      return latestPayoutSchedule.filter(item => item.accountId === accountId && item.status !== 'received' && item.status !== 'closed' && item.status !== 'wasted' && item.storeStatusConfirmed === true && String(item.expectedDate).slice(0, 10) <= payoutTodayKey());
+      return latestPayoutSchedule.filter(item => item.accountId === accountId && item.status !== 'received' && item.status !== 'closed' && item.status !== 'wasted' && item.storeStatusConfirmed === true && (item.status === 'earned' || String(item.expectedDate).slice(0, 10) <= payoutTodayKey()));
     }
 
     function payoutConfirmedSales(accountId) {
-      return latestPayoutSchedule.filter(item => item.accountId === accountId && item.status !== 'closed' && item.status !== 'wasted' && item.storeStatusConfirmed === true && String(item.expectedDate).slice(0, 10) <= payoutTodayKey());
+      return latestPayoutSchedule.filter(item => item.accountId === accountId && item.status !== 'closed' && item.status !== 'wasted' && item.storeStatusConfirmed === true && (item.status === 'earned' || String(item.expectedDate).slice(0, 10) <= payoutTodayKey()));
     }
 
     function payoutSaleAmountInCurrency(item, currency, rateToMad, usdRate) {

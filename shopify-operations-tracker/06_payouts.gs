@@ -51,6 +51,8 @@ function storePilotResolveCatalogProductCurrency_(storeId, requestedCurrency) {
 function saveStorePilotCatalogProduct(product) {
   var storeId = product ? String(product.storeId || '').trim() : '';
   if (!product || !storeId || !String(product.productName || '').trim()) throw new Error('Store and product name are required.');
+  var catalogStore = typeof getStorePilotStores === 'function' ? getStorePilotStores().filter(function(store) { return store.storeId === storeId; })[0] : null;
+  if (catalogStore && catalogStore.storeStatus === 'closed') throw new Error('This store is closed. Reopen it before adding products.');
   var currency = storePilotResolveCatalogProductCurrency_(storeId, product.currency);
   var price = Number(product.salePrice);
   if (!isFinite(price) || price <= 0) throw new Error('Price must be positive.');
@@ -94,6 +96,8 @@ function storePilotAddBusinessDays_(dateText, days) {
 
 function saveStorePilotSale(sale) {
   if (!sale || !sale.storeId || !sale.accountId) throw new Error('Store and payout account are required.');
+  var saleStore = typeof getStorePilotStores === 'function' ? getStorePilotStores().filter(function(store) { return store.storeId === sale.storeId; })[0] : null;
+  if (saleStore && saleStore.storeStatus === 'closed') throw new Error('This store is closed. Reopen it before recording a new order.');
   var saleTodayKey = Utilities.formatDate(new Date(), Session.getScriptTimeZone(), 'yyyy-MM-dd');
   var saleDateKey = String(sale.saleDate || saleTodayKey).slice(0, 10);
   if (!/^\d{4}-\d{2}-\d{2}$/.test(saleDateKey)) throw new Error('Choose a valid order date.');
@@ -179,17 +183,35 @@ function setStorePilotStoreStatus(storeId, status) {
 }
 
 function confirmStorePilotPayoutStoreStatus(scheduleId, status) {
-  if (['open', 'closed', 'wasted'].indexOf(status) === -1) throw new Error('Choose open, closed, or wasted.');
+  if (['open', 'closed', 'wasted', 'earned'].indexOf(status) === -1) throw new Error('Choose open, closed, wasted, or earned.');
   var item = getStorePilotPayoutSchedule().filter(function(row) { return row.scheduleId === scheduleId; })[0];
   if (!item) throw new Error('Payout schedule entry not found.');
   if (item.status === 'received') throw new Error('This payout is already received.');
   var today = Utilities.formatDate(new Date(), Session.getScriptTimeZone(), 'yyyy-MM-dd');
-  if (String(item.expectedDate).slice(0, 10) > today) throw new Error('Store status can be confirmed on or after the payout due date.');
+  if (String(item.expectedDate).slice(0, 10) > today && status !== 'earned') throw new Error('This order is not due yet. Mark it as earned early if the store has already succeeded.');
   if (status === 'open' || status === 'closed') setStorePilotStoreStatus(item.storeId, status);
-  var nextStatus = status === 'closed' ? 'closed' : (status === 'wasted' ? 'wasted' : 'waiting');
+  if (status === 'earned') setStorePilotStoreStatus(item.storeId, 'open');
+  var nextStatus = status === 'closed' ? 'closed' : (status === 'wasted' ? 'wasted' : (status === 'earned' ? 'earned' : 'waiting'));
   storePilotUpdateById_('15_payout_schedule', 'scheduleId', scheduleId, {storeStatusConfirmed:true, status:nextStatus});
   storePilotInvalidateDashboardCache_();
   return true;
+}
+
+function closeStorePilotStore(storeId) {
+  if (!storeId) throw new Error('Store is required.');
+  setStorePilotStoreStatus(storeId, 'closed');
+  getStorePilotPayoutSchedule().filter(function(item) {
+    return item.storeId === storeId && item.status !== 'received' && item.status !== 'wasted';
+  }).forEach(function(item) {
+    storePilotUpdateById_('15_payout_schedule', 'scheduleId', item.scheduleId, {storeStatusConfirmed:true, status:'closed'});
+  });
+  var catalogSheet = storePilotSheet_('17_product_catalog');
+  var catalogRows = storePilotObjectsFromSheet_(catalogSheet);
+  catalogRows.filter(function(item) { return item.storeId === storeId && item.active !== false; }).forEach(function(item) {
+    storePilotUpdateById_('17_product_catalog', 'productId', item.productId, {active:false});
+  });
+  storePilotInvalidateDashboardCache_();
+  return { storeId: storeId, status: 'closed' };
 }
 
 function saveStorePilotPayout(payout) {
@@ -224,7 +246,7 @@ function saveStorePilotPayout(payout) {
     requestedIds.forEach(function(id) {
       var sale = allSales.filter(function(item) { return String(item.scheduleId) === id; })[0];
       if (!sale || sale.storeId !== payout.storeId || sale.accountId !== payout.accountId || (sale.status === 'received' || sale.status === 'closed' || sale.status === 'wasted')) throw new Error('One selected sale is no longer available for this payout.');
-      if (String(sale.expectedDate).slice(0, 10) > payoutDate) throw new Error('Selected sales have not reached their payout date yet.');
+      if (String(sale.expectedDate).slice(0, 10) > payoutDate && sale.status !== 'earned') throw new Error('Selected sales have not reached their payout date yet. Mark the order as earned first.');
       if (sale.storeStatusConfirmed !== true) throw new Error('Confirm whether the store is open or closed before recording this sale payout.');
       selectedSales.push(sale);
       selectedSaleIds.push(id);
@@ -252,7 +274,7 @@ function saveStorePilotPayout(payout) {
   } else if (linkedAccount) {
     var today = payout.payoutDate || Utilities.formatDate(new Date(), Session.getScriptTimeZone(), 'yyyy-MM-dd');
     allPayableSales = getStorePilotPayoutSchedule().filter(function(sale) {
-      return sale.storeId === payout.storeId && sale.accountId === payout.accountId && sale.status !== 'received' && sale.status !== 'closed' && sale.status !== 'wasted' && sale.storeStatusConfirmed === true && String(sale.expectedDate).slice(0, 10) <= today;
+      return sale.storeId === payout.storeId && sale.accountId === payout.accountId && sale.status !== 'received' && sale.status !== 'closed' && sale.status !== 'wasted' && sale.storeStatusConfirmed === true && (sale.status === 'earned' || String(sale.expectedDate).slice(0, 10) <= today);
     });
     if (!allPayableSales.length) throw new Error('There is no confirmed earned income available for this account yet. Store inputs cannot be paid out.');
   }
