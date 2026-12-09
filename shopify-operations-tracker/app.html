@@ -195,6 +195,18 @@
       });
     }
 
+    function orderActionButtons(item) {
+      if (item.status === 'received' || item.status === 'closed' || item.status === 'wasted') return '<span class="status-pill">—</span>';
+      const due = item.status === 'earned' || String(item.expectedDate || '').slice(0, 10) <= payoutTodayKey();
+      const primary = item.status === 'earned'
+        ? `<button class="primary table-action icon-action" type="button" title="Record payout" aria-label="Record payout" data-open-modal="payout-modal" data-payout-event-action data-account-id="${escapeHtml(item.accountId)}" data-schedule-id="${escapeHtml(item.scheduleId)}"><i class="fa-solid fa-money-bill-transfer" aria-hidden="true"></i></button>`
+        : due
+          ? `<button class="primary table-action icon-action" type="button" title="Confirm benefit and record payout" aria-label="Confirm benefit and record payout" data-confirm-and-open-payout="${escapeHtml(item.scheduleId)}" data-account-id="${escapeHtml(item.accountId)}"><i class="fa-solid fa-circle-check" aria-hidden="true"></i></button>`
+          : `<button class="primary table-action icon-action" type="button" title="Mark earned early" aria-label="Mark earned early" data-mark-earned="${escapeHtml(item.scheduleId)}" data-account-id="${escapeHtml(item.accountId)}"><i class="fa-solid fa-bolt" aria-hidden="true"></i></button>`;
+      const close = `<button class="button-secondary table-action icon-action" type="button" title="Close store and suspend products" aria-label="Close store and suspend products" data-close-store="${escapeHtml(item.storeId)}"><i class="fa-solid fa-store-slash" aria-hidden="true"></i></button>`;
+      return `<div class="event-status-actions">${primary}${close}</div>`;
+    }
+
     function render(data) {
       latestDashboardData = data;
       const schedule = data.payoutSchedule || [];
@@ -277,9 +289,9 @@
       renderReport(data, stores, schedule, storeNames, usd);
       const orders = visibleSchedule;
       document.getElementById('orders-rows').innerHTML = orders.length
-        ? orders.map(item => `<tr><td><strong>${escapeHtml(item.productName)}</strong></td><td>${escapeHtml(storeNames[item.storeId] || '—')}</td><td>${Number(item.sourceAmount || item.amountUsd).toFixed(2)} ${escapeHtml(item.currency || 'USD')}</td><td>${escapeHtml(String(item.saleDate || '').slice(0, 10))}</td><td>${escapeHtml(String(item.expectedDate || '').slice(0, 10))}</td><td><span class="status-pill">${item.status === 'received' ? 'Paid' : item.status === 'wasted' ? 'Wasted' : item.status === 'closed' ? 'Closed' : 'Pending'}</span></td></tr>`).join('')
-        : '<tr><td colspan="6" class="empty-cell">No orders recorded yet.</td></tr>';
-      groupRowsByStore('orders-rows', 1, 6);
+        ? orders.map(item => `<tr><td><strong>${escapeHtml(item.productName)}</strong></td><td>${escapeHtml(storeNames[item.storeId] || '—')}</td><td>${Number(item.sourceAmount || item.amountUsd).toFixed(2)} ${escapeHtml(item.currency || 'USD')}</td><td>${escapeHtml(String(item.saleDate || '').slice(0, 10))}</td><td>${escapeHtml(String(item.expectedDate || '').slice(0, 10))}</td><td><span class="status-pill">${item.status === 'received' ? 'Paid' : item.status === 'wasted' ? 'Wasted' : item.status === 'closed' ? 'Closed' : item.status === 'earned' ? 'Earned' : 'Pending'}</span></td><td>${orderActionButtons(item)}</td></tr>`).join('')
+        : '<tr><td colspan="7" class="empty-cell">No orders recorded yet.</td></tr>';
+      groupRowsByStore('orders-rows', 1, 7);
       const accounts = data.payoutAccounts || [];
       latestPayoutAccounts = accounts;
       const accountNames = Object.fromEntries(accounts.map(account => [account.accountId, account.accountName]));
@@ -863,6 +875,7 @@
     }
     document.getElementById('event-alert-list').addEventListener('click', handleScheduleConfirmationClick);
     document.getElementById('schedule-rows').addEventListener('click', handleScheduleConfirmationClick);
+    document.getElementById('orders-rows').addEventListener('click', handleScheduleConfirmationClick);
 
     function payoutCurrencyForAccount(account) {
       return account.country === 'UK' ? 'GBP' : (account.country === 'Australia' ? 'AUD' : 'CAD');
