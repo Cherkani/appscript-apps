@@ -94,6 +94,11 @@ function storePilotAddBusinessDays_(dateText, days) {
 
 function saveStorePilotSale(sale) {
   if (!sale || !sale.storeId || !sale.accountId) throw new Error('Store and payout account are required.');
+  var saleTodayKey = Utilities.formatDate(new Date(), Session.getScriptTimeZone(), 'yyyy-MM-dd');
+  var saleDateKey = String(sale.saleDate || saleTodayKey).slice(0, 10);
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(saleDateKey)) throw new Error('Choose a valid order date.');
+  if (saleDateKey > saleTodayKey) throw new Error('Order date cannot be in the future.');
+  sale.saleDate = saleDateKey;
   var lines = [];
   if (sale.orderMode && ['products', 'amount'].indexOf(sale.orderMode) === -1) throw new Error('Choose Products or Amount.');
   if (sale.orderMode === 'products') {
@@ -189,6 +194,11 @@ function confirmStorePilotPayoutStoreStatus(scheduleId, status) {
 
 function saveStorePilotPayout(payout) {
   if (!payout || !payout.storeId) throw new Error('Store is required.');
+  var todayKey = Utilities.formatDate(new Date(), Session.getScriptTimeZone(), 'yyyy-MM-dd');
+  var payoutDateKey = String(payout.payoutDate || todayKey).slice(0, 10);
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(payoutDateKey)) throw new Error('Choose a valid payout date.');
+  if (payoutDateKey > todayKey) throw new Error('Payout date cannot be in the future.');
+  payout.payoutDate = payoutDateKey;
   var linkedAccount = null;
   if (payout.accountId) {
     linkedAccount = getStorePilotPayoutAccounts().filter(function(row) { return row.accountId === payout.accountId && row.storeId === payout.storeId && storePilotIsActivePayoutAccount_(row); })[0];
@@ -202,6 +212,7 @@ function saveStorePilotPayout(payout) {
   var selectedSaleIds = [];
   var sourceUsdAmount = 0;
   var sourceUsdRateToMad = '';
+  var allPayableSales = [];
   if (sourceMode === 'single_sale' || sourceMode === 'multiple_sales') {
     if (!linkedAccount) throw new Error('Choose the linked payout account first.');
     var requestedIds = Array.isArray(payout.scheduleIds) ? payout.scheduleIds.map(String) : [];
@@ -238,11 +249,32 @@ function saveStorePilotPayout(payout) {
       }
       return total + Number(sale.amountUsd) * sourceUsdRateToMad / rate.rateToMad;
     }, 0));
+  } else if (linkedAccount) {
+    var today = payout.payoutDate || Utilities.formatDate(new Date(), Session.getScriptTimeZone(), 'yyyy-MM-dd');
+    allPayableSales = getStorePilotPayoutSchedule().filter(function(sale) {
+      return sale.storeId === payout.storeId && sale.accountId === payout.accountId && sale.status !== 'received' && sale.status !== 'closed' && sale.status !== 'wasted' && sale.storeStatusConfirmed === true && String(sale.expectedDate).slice(0, 10) <= today;
+    });
+    if (!allPayableSales.length) throw new Error('There is no confirmed earned income available for this account yet. Store inputs cannot be paid out.');
   }
   var fees = Number(payout.fees || 0);
   var adjustments = Number(payout.adjustments || 0);
   if (!isFinite(gross) || gross <= 0) throw new Error('Gross payout must be positive.');
   if (!isFinite(fees) || fees < 0 || !isFinite(adjustments)) throw new Error('Invalid payout fees or adjustments.');
+
+  if (sourceMode === 'amount' && linkedAccount) {
+    var directUsdRate = Number(payout.sourceUsdRateToMad || 0);
+    var available = allPayableSales.reduce(function(total, sale) {
+      if (sale.currency === payout.currency) return total + Number(sale.sourceAmount || sale.amountUsd || 0);
+      if (directUsdRate > 0 && rate.rateToMad > 0) return total + Number(sale.amountUsd || 0) * directUsdRate / rate.rateToMad;
+      return total;
+    }, 0);
+    var priorDirectPayouts = getStorePilotPayouts().filter(function(item) {
+      return item.storeId === payout.storeId && item.accountId === payout.accountId && item.sourceMode === 'amount';
+    }).reduce(function(total, item) { return total + Number(item.grossAmount || item.netAmount || 0); }, 0);
+    available = Math.max(0, available - priorDirectPayouts);
+    if (available <= 0) throw new Error('The confirmed earned amount could not be calculated. Refresh the live exchange rate and try again.');
+    if (gross > available + 0.01) throw new Error('Payout cannot exceed the remaining confirmed earned income (' + storePilotRoundMoney_(available) + ' ' + payout.currency + '). Store input is not included.');
+  }
 
   var net = gross - fees + adjustments;
   if (net <= 0) throw new Error('Net payout must be positive.');

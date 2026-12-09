@@ -4,6 +4,7 @@
     let latestDashboardData = null;
     let latestPayoutAccounts = [];
     let latestPayoutSchedule = [];
+    let latestPayouts = [];
     const reportCharts = {};
     let settingsRatesLoading = false;
     let settingsRates = null;
@@ -279,6 +280,7 @@
           }).join('')
         : '<tr><td colspan="11" class="empty-cell">No stores yet. Add your first store.</td></tr>';
       latestPayoutSchedule = schedule;
+      latestPayouts = data.payouts || [];
       const productCatalog = data.productCatalog || [];
       const catalogFilter = document.getElementById('catalog-store-filter');
       const currentCatalogStore = catalogFilter.value;
@@ -820,6 +822,44 @@
       return account.country === 'UK' ? 'GBP' : (account.country === 'Australia' ? 'AUD' : 'CAD');
     }
 
+    function payoutTodayKey() {
+      const today = new Date();
+      return `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, '0')}-${String(today.getDate()).padStart(2, '0')}`;
+    }
+
+    function payoutDueSales(accountId) {
+      return latestPayoutSchedule.filter(item => item.accountId === accountId && item.status !== 'received' && item.status !== 'closed' && item.status !== 'wasted' && item.storeStatusConfirmed === true && String(item.expectedDate).slice(0, 10) <= payoutTodayKey());
+    }
+
+    function payoutConfirmedSales(accountId) {
+      return latestPayoutSchedule.filter(item => item.accountId === accountId && item.status !== 'closed' && item.status !== 'wasted' && item.storeStatusConfirmed === true && String(item.expectedDate).slice(0, 10) <= payoutTodayKey());
+    }
+
+    function payoutSaleAmountInCurrency(item, currency, rateToMad, usdRate) {
+      if (item.currency === currency) return Number(item.sourceAmount || item.amountUsd || 0);
+      return rateToMad > 0 && usdRate > 0 ? Number(item.amountUsd || 0) * usdRate / rateToMad : 0;
+    }
+
+    function updatePayoutEarningsSummary() {
+      const form = document.getElementById('payout-form');
+      const account = latestPayoutAccounts.find(item => item.accountId === form.elements.accountId.value);
+      const earned = document.getElementById('payout-confirmed-earned');
+      const remaining = document.getElementById('payout-remaining-earned');
+      if (!account) { earned.textContent = 'Choose an account'; remaining.textContent = '—'; return; }
+      const currency = payoutCurrencyForAccount(account);
+      const rate = Number(form.elements.rateToMad.value || 0);
+      const usdRate = Number(form.elements.sourceUsdRateToMad.value || 0);
+      const all = payoutConfirmedSales(account.accountId);
+      const due = payoutDueSales(account.accountId);
+      const total = all.reduce((sum, item) => sum + payoutSaleAmountInCurrency(item, currency, rate, usdRate), 0);
+      const available = due.reduce((sum, item) => sum + payoutSaleAmountInCurrency(item, currency, rate, usdRate), 0);
+      const directPaid = latestPayouts.filter(item => item.storeId === account.storeId && item.accountId === account.accountId && item.sourceMode === 'amount').reduce((sum, item) => sum + Number(item.grossAmount || item.netAmount || 0), 0);
+      const remainingValue = Math.max(0, available - directPaid);
+      const display = value => `${value.toLocaleString('en-US', {minimumFractionDigits: 2, maximumFractionDigits: 2})} ${currency}`;
+      earned.textContent = `${display(total)} · ${all.length} order${all.length === 1 ? '' : 's'}`;
+      remaining.textContent = `${display(remainingValue)} · ${due.length} order${due.length === 1 ? '' : 's'}`;
+    }
+
     function updatePayoutPreview() {
       const form = document.getElementById('payout-form');
       const mode = form.querySelector('input[name="sourceMode"]:checked').value;
@@ -854,9 +894,7 @@
     function renderPayoutSaleOptions() {
       const form = document.getElementById('payout-form');
       const accountId = form.elements.accountId.value;
-      const today = new Date();
-      const todayKey = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, '0')}-${String(today.getDate()).padStart(2, '0')}`;
-      const dueSales = latestPayoutSchedule.filter(item => item.accountId === accountId && item.status !== 'received' && item.status !== 'closed' && item.status !== 'wasted' && item.storeStatusConfirmed === true && String(item.expectedDate).slice(0, 10) <= todayKey);
+      const dueSales = payoutDueSales(accountId);
       document.getElementById('payout-sale-options').innerHTML = dueSales.length
         ? dueSales.map(item => `<label class="payout-sale-option"><input type="checkbox" name="scheduleIds" value="${escapeHtml(item.scheduleId)}"><span>${escapeHtml(item.productName)} · ${escapeHtml(item.sourceAmount || item.amountUsd)} ${escapeHtml(item.currency || 'USD')} · due ${escapeHtml(String(item.expectedDate).slice(0, 10))}</span></label>`).join('')
         : '<span class="status">No confirmed due sales. Confirm the store status from Dashboard or Payouts first.</span>';
@@ -868,6 +906,7 @@
         form.querySelector('input[name="sourceMode"][value="amount"]').checked = true;
       }
       updatePayoutSourceMode();
+      updatePayoutEarningsSummary();
     }
 
     function loadPayoutRateQuote() {
@@ -886,6 +925,7 @@
         form.elements.sourceUsdRateToMad.value = '';
         renderPayoutSaleOptions();
         updatePayoutPreview();
+        updatePayoutEarningsSummary();
         return;
       }
       const currency = payoutCurrencyForAccount(account);
@@ -897,6 +937,7 @@
       modeInput.value = 'automatic';
       renderPayoutSaleOptions();
       updatePayoutPreview();
+      updatePayoutEarningsSummary();
       google.script.run.withSuccessHandler(function(quote) {
         if (form.elements.accountId.value !== account.accountId) return;
         if (modeInput.value === 'manual') return;
@@ -904,6 +945,7 @@
         modeInput.value = 'automatic';
         rateSource.textContent = `Automatic rate · ${quote.rateDate} · ${quote.source}`;
         updatePayoutPreview();
+        updatePayoutEarningsSummary();
       }).withFailureHandler(function(error) {
         if (form.elements.accountId.value !== account.accountId) return;
         rateSource.textContent = 'Live rate unavailable. Enter a rate manually to continue.';
@@ -913,9 +955,11 @@
         if (form.elements.accountId.value !== account.accountId) return;
         form.elements.sourceUsdRateToMad.value = Number(quote.rateToMad);
         updatePayoutPreview();
+        updatePayoutEarningsSummary();
       }).withFailureHandler(function() {
         form.elements.sourceUsdRateToMad.value = '';
         updatePayoutPreview();
+        updatePayoutEarningsSummary();
       }).getStorePilotLiveExchangeRate('USD');
     }
 
